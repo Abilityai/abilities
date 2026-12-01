@@ -6,11 +6,12 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion, Skill, mcp__trinity__list_agents, mcp__trinity__ask_operator, mcp__trinity__get_my_ask, mcp__trinity__withdraw_ask, mcp__trinity__create_agent, mcp__trinity__deploy_local_agent, mcp__trinity__get_agent_info, mcp__trinity__list_agent_schedules
 metadata:
-  version: "1.19"
+  version: "1.20"
   created: 2026-04-01
-  updated: 2026-11-15
+  updated: 2026-12-01
   author: Ability.ai
   changelog:
+    - "1.20: Platform-truth sync (Trinity dev fa82382f0, after v1.0.5; holds on v1.0.5 too) — `inbox/` joins the folders the platform owns: from the first release after 1.0.5 Trinity writes people's files into `inbox/<who>/`, keeps them out of git and untracks anything already committed there at agent start (ent#1373), so a scaffolded agent never uses `inbox/` for its own files"
     - "1.19: Platform-truth refresh (Trinity dev 7820af282, 1.0.5-rc2; worded to hold on v1.0.0 too) — headless: `.env.example` is written as usual and only an agent on a base image older than Trinity 1.0.5 has it refused (trinity#3868), with the K-001 compatibility consequence named; a `template_source_not_allowed` / `template_upload_not_allowed` refusal (instance template-source allowlist, ent#591) raises one ask and is never retried from another source; the report guard no longer says every user key is refused (an admin's key naming the agent may act as it, ent#1024); the generated .gitignore re-includes `.trinity/brain-orb/`, the one authored .trinity path it was missing"
     - "1.18: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — the agents.manage grant is found in Settings › Guardrails → Permissions to change itself (ent#887–891); headless gaps ask handles a pending ask the new brief makes moot with withdraw_ask (ent#901), corrects a changed ask with `replaces` (duplicate = already_pending), withdraw_ask added to allowed-tools; headless repository path commits the Repository line as a new commit (the guardrail refuses force pushes); .env.example notes the platform's `.env.*` protected path blocks Write headlessly (tracked upstream, no workaround); generated Project Structure carries the committed memory/ (write_user_memory for per-person facts), reports/<kind>/, project_files/<slug>/, platform-owned folders and $TMPDIR (#3797, ent#945); report `to` names the unfilled/multi-holder role refusal; record_metrics guard quotes the real refusal wording; generated .gitignore matches the platform list (.env.* with !.env.example / !.mcp.json.template, .tmp/, every authored .trinity re-include incl. plugins.yaml)"
     - "1.17: Platform-truth refresh (Trinity dev ed5904906, 2026-10-09). Headless create: the approval ask now carries `options` and an object-shaped `proposal` (an approval without options is refused `options_required`), reads the real endings (chosen option / `(something else)` / cancelled / dismissed / expired) instead of approved/declined, and names the `agents.manage` grant an agent key needs for create_agent and deploy_local_agent (ent#164, default-deny); the repository path reads `git_mode` instead of promising auto-sync; the archive recipe pointer moves to the tool's `archive` parameter. Gaps ask and playbook-gap text cover `dismissed` and the ask caps (title ≤120). Metrics: a different value at the same ts corrects the point in place (ent#729) — never a new ts. Dashboard: no `chart` widget exists (image does); bound widgets keep a placeholder for older images and take `dims:`. Working branch needs the repo under the token's own account (ent#705). Schedule example is a playbook call; repo-deployed agents pull on their own (ent#703)"
@@ -293,7 +294,7 @@ These plugins are installed during onboarding (`/onboarding` handles this automa
   project_files/<slug>/  # Working files for one piece of work
 ```
 
-On Trinity the platform owns `data/`, `public/`, `uploads/`, `shared-out/`, `shared-in/`, `content/` and `.trinity/` — never use them as this agent's own folders. Scratch work goes to `$TMPDIR`, not `/tmp` (noexec).
+On Trinity the platform owns `data/`, `public/`, `uploads/`, `inbox/`, `shared-out/`, `shared-in/`, `content/` and `.trinity/` — never use them as this agent's own folders. Scratch work goes to `$TMPDIR`, not `/tmp` (noexec).
 
 ## Artifact Dependency Graph
 

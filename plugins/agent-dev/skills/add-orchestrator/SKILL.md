@@ -5,10 +5,11 @@ allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion, Skill
 user-invocable: true
 argument-hint: "[--check]"
 metadata:
-  version: "1.40"
+  version: "1.41"
   created: 2026-07-01
   author: Ability.ai
   changelog:
+    - "1.41: Platform-truth sync (Trinity dev fa82382f0, after v1.0.5; worded to hold on v1.0.5 too). Bundled runtime skills: orchestrate 1.23 (a refused schedule trigger is not a run to poll; a narrowed read never licenses a re-send; never `wake: false` on a parked dispatch) and sync-fleet-to-head 1.11 (a `clean` pull that kept a local file over the update is a conflict, read `kept_local_files`; the new would-overwrite 409). No change to the installer steps"
     - "1.40: The project layer (Q3) copies seven skills: project-plan 2.0 joins the set — the planner (kickoff · revise · check) that writes the plan.md ledger /project-status reads and never starts work. No change to the orchestration skills"
     - "1.39: Platform-truth sync (Trinity dev 7820af28, 1.0.5-rc2; worded to hold on v1.0.0 too) — the clone token's real UI path (Settings → MCP Keys → Personal GitHub Token; instance PAT under Settings → Integrations). Bundled runtime skills: orchestrate 1.22 (wake on ending, same-turn replay, bare /name refusal, rooms, template-source refusal), compose-system 1.8 (apply_system), discover-agents 1.12 (get_agent_permissions), sync-fleet-to-head 1.10 (tag pins), profile-fleet 1.9"
     - "1.38: installs orchestrate 1.21 — model floor on dispatch (operator ruling 2026-10-20, dispatch only): chat_with_agent(parallel=true) and fan_out name a full model ID at or above the floor (Opus 5 minimum, Fable 5 for knowledge work, Sonnet 5 only for trivial mechanical calls, never Haiku); a sequential chat_with_agent cannot carry model, so playbook dispatches go parallel=true; set_reminder, create_agent_schedule and run_skill are outside the floor"
