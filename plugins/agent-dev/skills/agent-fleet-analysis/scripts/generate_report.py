@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """
-Agent Fleet Analysis — PDF Report Generator
-ability.ai light-mode design: #F4F4F5 page · white cards · #DC2828 red accent.
+Agent Fleet Analysis — report generator (PDF + markdown twin).
+
+The report is written for the person who owns the automations, not for the
+engineer: page one is the decision (how many to keep, wrap, rebuild, what to do
+first, what could go wrong), the decision table follows, and everything that
+needs an engineer sits in an appendix.
 
 Usage:
-    python3 generate_report.py --data fleet_data.json --output /path/to/report.pdf
+    python3 generate_report.py --data fleet_data.json --output report.pdf [--markdown report.md]
 """
 
 import argparse
@@ -13,14 +17,14 @@ import sys
 from pathlib import Path
 
 try:
-    from reportlab.lib.colors import HexColor, black, white, Color
+    from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import cm, mm
     from reportlab.lib.styles import ParagraphStyle
-    from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
+    from reportlab.lib.enums import TA_CENTER, TA_RIGHT
     from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-        HRFlowable, KeepTogether, PageBreak,
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, PageBreak,
+        CondPageBreak,
     )
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
@@ -28,30 +32,108 @@ except ImportError:
     print("ERROR: ReportLab not installed. Run: pip install reportlab", file=sys.stderr)
     sys.exit(1)
 
-# ── Try to register DM Sans (falls back to Helvetica silently) ────────────────
-FONT_NORMAL = 'Helvetica'
-FONT_BOLD   = 'Helvetica-Bold'
-FONT_MONO   = 'Courier'
+# ── Fonts: a real TrueType face when the machine has one, Helvetica otherwise ──
+FONT_NORMAL, FONT_BOLD, FONT_MONO = 'Helvetica', 'Helvetica-Bold', 'Courier'
+_GLYPHS = None          # set of code points the registered TrueType face can draw
+
+_FONT_PAIRS = [
+    ('/System/Library/Fonts/Supplemental/Arial.ttf',
+     '/System/Library/Fonts/Supplemental/Arial Bold.ttf'),
+    ('/Library/Fonts/Arial.ttf', '/Library/Fonts/Arial Bold.ttf'),
+    ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+     '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'),
+    ('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+     '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'),
+    ('/usr/share/fonts/dejavu/DejaVuSans.ttf', '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf'),
+    ('C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/arialbd.ttf'),
+]
+
+
+def _register_fonts():
+    global FONT_NORMAL, FONT_BOLD, _GLYPHS
+    for regular, bold in _FONT_PAIRS:
+        if Path(regular).exists() and Path(bold).exists():
+            try:
+                pdfmetrics.registerFont(TTFont('Report', regular))
+                pdfmetrics.registerFont(TTFont('Report-Bold', bold))
+                pdfmetrics.registerFontFamily('Report', normal='Report', bold='Report-Bold',
+                                              italic='Report', boldItalic='Report-Bold')
+                _GLYPHS = (set(pdfmetrics.getFont('Report').face.charToGlyph)
+                           & set(pdfmetrics.getFont('Report-Bold').face.charToGlyph))
+                FONT_NORMAL, FONT_BOLD = 'Report', 'Report-Bold'
+                return
+            except Exception:
+                continue
+
+
+_register_fonts()
+
+_SUBSTITUTES = {
+    '→': '->', '←': '<-', '⇒': '=>', '▸': '-', '▶': '-', '►': '-', '✓': '', '✔': '',
+    '✗': 'x', '✘': 'x', '◷': '', '•': '-', '–': '-', '—': '-', '…': '...', '“': '"',
+    '”': '"', '‘': "'", '’': "'", '≥': '>=', '≤': '<=', '×': 'x', '·': '-', '\u00a0': ' ',
+    '\u200b': '', '\ufe0f': '', '\t': ' ',
+}
+
+
+def clean(text):
+    """Text that the chosen font can draw: no empty boxes, nothing silently lost."""
+    if text is None:
+        return ''
+    out = []
+    for ch in str(text):
+        o = ord(ch)
+        if ch == '\n' or 32 <= o < 127:
+            out.append(ch)
+        elif _GLYPHS is not None and o in _GLYPHS:
+            out.append(ch)
+        elif _GLYPHS is None and o < 256 and o >= 160:
+            out.append(ch)
+        elif ch in _SUBSTITUTES:
+            out.append(_SUBSTITUTES[ch])
+        # anything else (emoji, symbols no font here has) is left out
+    lines = [' '.join(line.split()) for line in ''.join(out).split('\n')]
+    return '\n'.join(lines).strip()
+
+
+def soft_name(name):
+    """Names like a_very_long_file_name wrap at word ends instead of mid-word."""
+    return ' '.join(tok.replace('_', ' ') if len(tok) > 18 else tok
+                    for tok in str(name or '?').split(' '))
+
+
+def esc(text):
+    """Clean + escape for a ReportLab Paragraph. Every data value goes through here."""
+    return (clean(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+            .replace('\n', '<br/>'))
+
 
 # ── ability.ai palette ────────────────────────────────────────────────────────
-PAGE_BG    = HexColor('#F4F4F5')   # site --bg-page
-CARD_BG    = HexColor('#FFFFFF')   # site --bg-card
-CARD_ALT   = HexColor('#F5F4F4')   # site --ab-card-alt
-INK        = HexColor('#1D1D1F')   # site --text-primary
-FOIL       = HexColor('#565659')   # site --text-muted
-CHROME     = HexColor('#676A75')   # site --ab-chrome
-HAIRLINE   = HexColor('#D4D4D8')   # site --border-subtle / --ab-hairline
-RED        = HexColor('#DC2828')   # site --accent-glow-red (THE brand accent)
-RED_MUTED  = HexColor('#B85050')   # site --ab-red
-RED_TINT   = HexColor('#FEF2F2')   # red/0.08 approximation for tint cells
-GREEN_AB   = HexColor('#2F9E6B')   # site --ab-strong
-AMBER_AB   = HexColor('#E8855A')   # site --ab-amber
-BLUE_AB    = HexColor('#5C6B8C')   # site --ab-blue
-SCORE_BAD  = HexColor('#DC2828')   # early stage
-SCORE_WARN = HexColor('#E8855A')   # needs improvement / functional
-SCORE_OK   = HexColor('#2F9E6B')   # well-designed
+PAGE_BG  = HexColor('#F4F4F5')
+CARD_BG  = HexColor('#FFFFFF')
+CARD_ALT = HexColor('#F5F4F4')
+INK      = HexColor('#1D1D1F')
+FOIL     = HexColor('#565659')
+CHROME   = HexColor('#676A75')
+HAIRLINE = HexColor('#D4D4D8')
+RED      = HexColor('#DC2828')
+GREEN_AB = HexColor('#2F9E6B')
+AMBER_AB = HexColor('#C96A3E')
+BLUE_AB  = HexColor('#5C6B8C')
 
-# ── Page geometry ─────────────────────────────────────────────────────────────
+VERDICTS = ('keep', 'wrap', 'rebuild')
+VERDICT_COLOR = {'keep': GREEN_AB, 'wrap': BLUE_AB, 'rebuild': RED}
+VERDICT_HEX = {'keep': '#2F9E6B', 'wrap': '#5C6B8C', 'rebuild': '#DC2828'}
+VERDICT_MEANING = {
+    'keep': 'Leave it where it is. It is a fixed job done well by a workflow tool.',
+    'wrap': 'Leave the workflow as it is. Put an agent and an approval in front of it.',
+    'rebuild': 'It is doing judgment work in a tool built for fixed steps. Make it an agent.',
+}
+PARADIGM_LABEL = {
+    'claude-code': 'Claude Code agent', 'n8n': 'n8n workflow', 'framework': 'Agent framework app',
+    'freeform-coded': 'Custom AI code', 'script': 'Script', 'zapier': 'Zapier', 'make': 'Make',
+}
+
 PAGE_W, PAGE_H = A4
 ML = MR = 1.8 * cm
 MT = 2.0 * cm
@@ -59,42 +141,65 @@ MB = 2.2 * cm
 CW = PAGE_W - ML - MR
 
 
-# ── Style helpers ─────────────────────────────────────────────────────────────
 def ps(name, **kw):
-    defaults = dict(fontName=FONT_NORMAL, fontSize=9, textColor=FOIL,
-                    leading=13, spaceAfter=0)
-    defaults.update(kw)
-    return ParagraphStyle(name, **defaults)
+    d = dict(fontName=FONT_NORMAL, fontSize=9, textColor=FOIL, leading=13, spaceAfter=0)
+    d.update(kw)
+    return ParagraphStyle(name, **d)
 
 
-STYLES = {
-    'body':    ps('body', textColor=FOIL, leading=13),
-    'bullet':  ps('bullet', textColor=FOIL, leftIndent=10, spaceAfter=3, leading=13),
-    'caption': ps('caption', fontSize=7.5, textColor=CHROME, spaceAfter=2),
-    'mono':    ps('mono', fontName=FONT_MONO, fontSize=7.5, leading=10,
-                  textColor=FOIL),
-    'th':      ps('th', fontName=FONT_BOLD, fontSize=8, textColor=FOIL, leading=11),
-    'td':      ps('td', fontSize=8, textColor=FOIL, leading=11),
-    'td_bold': ps('td_bold', fontName=FONT_BOLD, fontSize=8.5,
-                  textColor=INK, leading=11),
-    'phase_h': ps('phase_h', fontName=FONT_BOLD, fontSize=9,
-                  textColor=INK, spaceAfter=4, leading=12),
-    'phase_i': ps('phase_i', fontSize=8, textColor=FOIL, leading=11, leftIndent=8),
-}
+TD      = ps('td', fontSize=8, leading=11)
+TD_BOLD = ps('td_bold', fontName=FONT_BOLD, fontSize=8.5, textColor=INK, leading=11.5)
+TD_SUB  = ps('td_sub', fontSize=7, textColor=CHROME, leading=9.5)
+TH      = ps('th', fontName=FONT_BOLD, fontSize=8, textColor=FOIL, leading=11)
+BODY    = ps('body', fontSize=9.5, leading=14)
+BULLET  = ps('bullet', fontSize=9.5, leading=14, leftIndent=12, spaceAfter=4)
+CAPTION = ps('caption', fontSize=7.5, textColor=CHROME, leading=10.5)
+MONO    = ps('mono', fontName=FONT_MONO, fontSize=7.5, leading=10)
+
+GRID = [
+    ('BOX', (0, 0), (-1, -1), 0.5, HAIRLINE),
+    ('INNERGRID', (0, 0), (-1, -1), 0.3, HAIRLINE),
+    ('TOPPADDING', (0, 0), (-1, -1), 6),
+    ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+    ('LEFTPADDING', (0, 0), (-1, -1), 6),
+    ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+    ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+]
 
 
-# ── Score helpers ─────────────────────────────────────────────────────────────
-def score_color(score):
-    if score >= 80:
-        return SCORE_OK
-    if score >= 60:
-        return AMBER_AB
-    if score >= 40:
-        return SCORE_WARN
-    return SCORE_BAD
+# ── data helpers ──────────────────────────────────────────────────────────────
+def split_entries(data):
+    """-> (automations with a verdict, agents scored on health)."""
+    automations, agents = [], []
+    for a in data.get('agents', []):
+        if str(a.get('verdict', '')).lower() in VERDICTS:
+            automations.append(a)
+        else:
+            agents.append(a)
+    order = {'rebuild': 0, 'wrap': 1, 'keep': 2}
+    conf = {'high': 0, 'medium': 1, 'low': 2}
+    automations.sort(key=lambda a: (order[a['verdict'].lower()],
+                                    conf.get(str(a.get('confidence', '')).lower(), 3),
+                                    str(a.get('name', '')).lower()))
+    return automations, agents
+
+
+def verdict_counts(automations):
+    return {v: sum(1 for a in automations if a['verdict'].lower() == v) for v in VERDICTS}
+
+
+def agent_score(ag):
+    """(score, kind) for an entry scored on health: maturity, or legacy readiness."""
+    if ag.get('maturity_score') is not None:
+        return ag['maturity_score'], 'health'
+    if ag.get('migration_readiness') is not None:
+        return ag['migration_readiness'], 'readiness'
+    return ag.get('trinity_score'), 'health'
 
 
 def score_label(score):
+    if score is None:
+        return 'Not scored'
     if score >= 80:
         return 'Well-designed'
     if score >= 60:
@@ -104,770 +209,818 @@ def score_label(score):
     return 'Early stage'
 
 
-# ── Section heading — red left accent + bold title ────────────────────────────
+def score_hex(score):
+    if score is None:
+        return '#676A75'
+    return '#2F9E6B' if score >= 80 else ('#C96A3E' if score >= 40 else '#DC2828')
+
+
+def kind_label(a):
+    label = PARADIGM_LABEL.get(str(a.get('paradigm', '')).lower(),
+                               str(a.get('paradigm', 'automation')))
+    if a.get('basis') == 'description':
+        label += ' - from description, not from code'
+    return label
+
+
+def some(items, limit=6):
+    """'a, b, c and 9 more' — a long list never becomes a cell taller than a page."""
+    items = [str(i) for i in as_list(items)]
+    if len(items) <= limit:
+        return ', '.join(items)
+    return ', '.join(items[:limit]) + f' and {len(items) - limit} more'
+
+
+def short_paths(text, limit=70):
+    """Long absolute paths in the header become '.../parent/folder'."""
+    text = clean(text)
+    if len(text) <= limit:
+        return text
+    out = []
+    for tok in text.split(' '):
+        core = tok.rstrip(',;')
+        parts = [x for x in core.split('/') if x]
+        if core.startswith(('/', '~')) and len(parts) > 2:
+            tok = '.../' + '/'.join(parts[-2:]) + tok[len(core):]
+        out.append(tok)
+    return ' '.join(out)
+
+
+def as_list(v):
+    if not v:
+        return []
+    return [v] if isinstance(v, str) else list(v)
+
+
+def platform_note(data, counts):
+    note = (data.get('summary') or {}).get('platform_note')
+    if note:
+        return as_list(note)
+    lines = []
+    if counts['keep']:
+        n = counts['keep']
+        lines.append(f"{n} automation{'s' if n != 1 else ''} to keep: an agent platform adds "
+                     'nothing here. Leave them in the tool they run in.')
+    n = counts['wrap'] + counts['rebuild']
+    if n:
+        lines.append(f"{n} to wrap or rebuild: this is where a platform such as Trinity earns "
+                     'its place. It gives each agent a schedule, an approval step for risky '
+                     'actions, a record of every run with its cost, and one place to see and '
+                     'stop all of them.')
+    return lines
+
+
+# ── building blocks ───────────────────────────────────────────────────────────
 def section_head(title):
-    h = ps('sh', fontName=FONT_BOLD, fontSize=11, textColor=INK,
-           leading=14, spaceBefore=0, spaceAfter=0)
-    data = [['', Paragraph(title, h)]]
-    t = Table(data, colWidths=[4, CW - 4])
+    h = ps('sh', fontName=FONT_BOLD, fontSize=11.5, textColor=INK, leading=15)
+    t = Table([['', Paragraph(esc(title), h)]], colWidths=[4, CW - 4])
     t.setStyle(TableStyle([
-        ('BACKGROUND',    (0, 0), (0, -1), RED),
-        ('BACKGROUND',    (1, 0), (1, -1), CARD_BG),
-        ('TOPPADDING',    (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ('LEFTPADDING',   (1, 0), (1, -1), 10),
-        ('RIGHTPADDING',  (0, 0), (-1, -1), 0),
-        ('VALIGN',        (0, 0), (-1, -1), 'MIDDLE'),
-        ('BOX',           (0, 0), (-1, -1), 0.5, HAIRLINE),
+        ('BACKGROUND', (0, 0), (0, -1), RED),
+        ('BACKGROUND', (1, 0), (1, -1), CARD_BG),
+        ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+        ('LEFTPADDING', (1, 0), (1, -1), 10), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('BOX', (0, 0), (-1, -1), 0.5, HAIRLINE),
+    ]))
+    return [t, Spacer(1, 8)]
+
+
+def bullets(items, style=BULLET, numbered=False):
+    out = []
+    for i, it in enumerate(items, 1):
+        mark = f'<b>{i}.</b>' if numbered else '<font color="#DC2828">-</font>'
+        out.append(Paragraph(f'{mark}&nbsp;&nbsp;{esc(it)}', style))
+    return out
+
+
+def verdict_chip(verdict, size=8):
+    v = verdict.lower()
+    st = ps('chip', fontName=FONT_BOLD, fontSize=size, textColor=CARD_BG, leading=size + 2,
+            alignment=TA_CENTER)
+    t = Table([[Paragraph(v.upper(), st)]], colWidths=[size * 6.2])
+    t.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), VERDICT_COLOR[v]),
+        ('TOPPADDING', (0, 0), (-1, -1), 2.5), ('BOTTOMPADDING', (0, 0), (-1, -1), 2.5),
+        ('LEFTPADDING', (0, 0), (-1, -1), 2), ('RIGHTPADDING', (0, 0), (-1, -1), 2),
     ]))
     return t
 
 
-# ── Card wrapper — white card with hairline border ────────────────────────────
-def card(content_elems, padding=10):
-    """Wrap a list of elements inside a white card."""
-    t = Table([[content_elems]], colWidths=[CW])
-    t.setStyle(TableStyle([
-        ('BACKGROUND',    (0, 0), (-1, -1), CARD_BG),
-        ('BOX',           (0, 0), (-1, -1), 0.5, HAIRLINE),
-        ('TOPPADDING',    (0, 0), (-1, -1), padding),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), padding),
-        ('LEFTPADDING',   (0, 0), (-1, -1), padding),
-        ('RIGHTPADDING',  (0, 0), (-1, -1), padding),
-        ('VALIGN',        (0, 0), (-1, -1), 'TOP'),
-    ]))
-    return t
-
-
-# ── Page background + footer ──────────────────────────────────────────────────
 def draw_page(canvas, doc):
     canvas.saveState()
-
-    # Page background
     canvas.setFillColor(PAGE_BG)
     canvas.rect(0, 0, PAGE_W, PAGE_H, fill=1, stroke=0)
-
-    # Footer separator
-    y_line = MB - 2 * mm
-    y_text = MB - 5.5 * mm
+    y_line, y_text = MB - 2 * mm, MB - 5.5 * mm
     canvas.setStrokeColor(HAIRLINE)
     canvas.setLineWidth(0.5)
     canvas.line(ML, y_line, PAGE_W - MR, y_line)
-
     canvas.setFont(FONT_NORMAL, 7)
     canvas.setFillColor(CHROME)
-    canvas.drawString(ML, y_text, 'Agent Fleet Analysis  ·  ability.ai')
+    canvas.drawString(ML, y_text, 'Keep, Wrap or Rebuild  -  Agent Fleet Analysis  -  ability.ai')
     canvas.drawRightString(PAGE_W - MR, y_text, f'Page {canvas.getPageNumber()}')
-
     canvas.restoreState()
 
 
-# ── Header block ──────────────────────────────────────────────────────────────
-def header_block(data):
-    n_agents  = len(data.get('agents', []))
-    generated = data.get('generated_at', 'Today')
-    scan_path = data.get('scan_path', '.')
+# ── page one ──────────────────────────────────────────────────────────────────
+def header_block(data, automations, agents):
+    title_ps = ps('title', fontName=FONT_BOLD, fontSize=22, textColor=INK, leading=26)
+    sub_ps = ps('sub', fontSize=9.5, textColor=FOIL, leading=13)
+    meta_ps = ps('meta', fontSize=8, textColor=CHROME, leading=11, alignment=TA_RIGHT)
 
-    title_ps = ps('title', fontName=FONT_BOLD, fontSize=22, textColor=INK,
-                  leading=26)
-    sub_ps   = ps('sub', fontSize=9, textColor=FOIL, leading=13)
-    meta_ps  = ps('meta', fontSize=8, textColor=CHROME, leading=12,
-                  alignment=TA_RIGHT)
-    badge_ps = ps('badge', fontName=FONT_BOLD, fontSize=9, textColor=CARD_BG,
-                  leading=12, alignment=TA_CENTER)
-
-    # Score badge (fleet average)
-    agents = data.get('agents', [])
+    parts = []
+    if automations:
+        n = len(automations)
+        parts.append(f"{n} automation{'s' if n != 1 else ''}")
     if agents:
-        avg = sum(a.get('maturity_score', a.get('trinity_score', 0))
-                  for a in agents) // max(len(agents), 1)
-        avg_label = score_label(avg)
-        avg_color = score_color(avg)
-    else:
-        avg, avg_label, avg_color = 0, '—', CHROME
+        n = len(agents)
+        parts.append(f"{n} agent{'s' if n != 1 else ''}")
+    reviewed = ' and '.join(parts) or 'nothing'
+    title = 'Keep, Wrap or Rebuild' if automations else 'Agent Fleet Analysis'
+    sub = (f'What to do with each automation  -  {reviewed} reviewed' if automations
+           else f'How well the agents are built  -  {reviewed} reviewed')
 
-    badge = Table(
-        [[Paragraph(f'{avg}%', badge_ps)],
-         [Paragraph(avg_label, ps('bl', fontSize=7, textColor=CARD_BG,
-                                  leading=9, alignment=TA_CENTER))]],
-        colWidths=[60],
-    )
-    badge.setStyle(TableStyle([
-        ('BACKGROUND',    (0, 0), (-1, -1), avg_color),
-        ('TOPPADDING',    (0, 0), (-1, -1), 6),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-        ('LEFTPADDING',   (0, 0), (-1, -1), 4),
-        ('RIGHTPADDING',  (0, 0), (-1, -1), 4),
-        ('ALIGN',         (0, 0), (-1, -1), 'CENTER'),
-        ('VALIGN',        (0, 0), (-1, -1), 'MIDDLE'),
-        ('ROUNDEDCORNERS', [6]),
-    ]))
-
-    # Red accent strip (left) + title (middle) + meta + badge (right)
-    row = [[
-        '',
-        [Paragraph('Agent Fleet Analysis', title_ps),
-         Spacer(1, 3),
-         Paragraph(
-             f'Fleet maturity report  ·  {n_agents} agent{"s" if n_agents != 1 else ""} scanned',
-             sub_ps,
-         )],
-        [badge,
-         Spacer(1, 4),
-         Paragraph(f'{generated}', meta_ps),
-         Paragraph(scan_path, ps('sp', fontSize=7, textColor=CHROME,
-                                 leading=9, alignment=TA_RIGHT))],
-    ]]
-    t = Table(row, colWidths=[5, CW * 0.60, CW * 0.40 - 5])
+    row = [['',
+            [Paragraph(title, title_ps), Spacer(1, 3), Paragraph(esc(sub), sub_ps)],
+            [Paragraph(esc(data.get('generated_at', '')), meta_ps),
+             Paragraph(esc(short_paths(data.get('scan_path', ''))), meta_ps)]]]
+    t = Table(row, colWidths=[5, CW * 0.62, CW * 0.38 - 5])
     t.setStyle(TableStyle([
-        ('BACKGROUND',    (0, 0), (0, -1), RED),
-        ('BACKGROUND',    (1, 0), (-1, -1), CARD_BG),
-        ('BOX',           (0, 0), (-1, -1), 0.5, HAIRLINE),
-        ('TOPPADDING',    (0, 0), (-1, -1), 18),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 18),
-        ('LEFTPADDING',   (1, 0), (1, -1), 16),
-        ('RIGHTPADDING',  (-1, 0), (-1, -1), 16),
-        ('VALIGN',        (0, 0), (-1, -1), 'MIDDLE'),
-        ('ALIGN',         (-1, 0), (-1, -1), 'RIGHT'),
+        ('BACKGROUND', (0, 0), (0, -1), RED),
+        ('BACKGROUND', (1, 0), (-1, -1), CARD_BG),
+        ('BOX', (0, 0), (-1, -1), 0.5, HAIRLINE),
+        ('TOPPADDING', (0, 0), (-1, -1), 16), ('BOTTOMPADDING', (0, 0), (-1, -1), 16),
+        ('LEFTPADDING', (1, 0), (1, -1), 16), ('RIGHTPADDING', (-1, 0), (-1, -1), 16),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
     ]))
-    return [t, Spacer(1, 14)]
+    return [t, Spacer(1, 10)]
 
 
-# ── Executive Summary ─────────────────────────────────────────────────────────
-def exec_summary(data):
-    elems = [section_head('Executive Summary'), Spacer(1, 8)]
-    summary = data.get('executive_summary', [])
+def tiles(automations, agents):
+    cells = []
+    num = lambda c: ps('tn', fontName=FONT_BOLD, fontSize=30, textColor=c, leading=34)
+    lab = ps('tl', fontName=FONT_BOLD, fontSize=10, textColor=INK, leading=13)
+    mean = ps('tm', fontSize=7.8, textColor=FOIL, leading=10.5)
+    if automations:
+        counts = verdict_counts(automations)
+        for v in VERDICTS:
+            cells.append([Paragraph(str(counts[v]), num(VERDICT_COLOR[v])),
+                          Paragraph(v.capitalize(), lab), Spacer(1, 2),
+                          Paragraph(VERDICT_MEANING[v], mean)])
+    if agents:
+        scores = [s for s, _ in (agent_score(a) for a in agents) if s is not None]
+        avg = round(sum(scores) / len(scores)) if scores else None
+        text = (f'Already agents. Average build quality {avg}% ({score_label(avg).lower()}); '
+                'see "Existing agents".') if avg is not None else 'Already agents.'
+        cells.append([Paragraph(str(len(agents)), num(INK)),
+                      Paragraph('Existing agent' + ('s' if len(agents) != 1 else ''), lab),
+                      Spacer(1, 2), Paragraph(text, mean)])
+    if not cells:
+        return []
+    t = Table([cells], colWidths=[CW / len(cells)] * len(cells))
+    t.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), CARD_BG),
+        ('BOX', (0, 0), (-1, -1), 0.5, HAIRLINE),
+        ('INNERGRID', (0, 0), (-1, -1), 0.3, HAIRLINE),
+        ('TOPPADDING', (0, 0), (-1, -1), 12), ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
+        ('LEFTPADDING', (0, 0), (-1, -1), 12), ('RIGHTPADDING', (0, 0), (-1, -1), 12),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    return [t, Spacer(1, 12)]
 
-    body_ps = ps('ebody', textColor=FOIL, leading=14, fontSize=9)
-    bul_ps  = ps('ebul', textColor=FOIL, leading=13, fontSize=9,
-                 leftIndent=12, spaceAfter=4)
 
-    if isinstance(summary, str):
-        elems.append(Paragraph(summary, body_ps))
-    else:
-        for pt in summary:
-            elems.append(Paragraph(
-                f'<font color="#DC2828">—</font>  {pt}', bul_ps))
-
-    elems.append(Spacer(1, 12))
+def summary_page(data, automations, agents):
+    s = data.get('summary') or {}
+    elems = []
+    lines = as_list(s.get('headline')) + as_list(data.get('executive_summary'))
+    if lines:
+        elems += section_head('The short version')
+        elems += bullets(lines)
+        elems.append(Spacer(1, 8))
+    if s.get('top_actions'):
+        elems += section_head('Do these first')
+        elems += bullets(as_list(s['top_actions'])[:3], numbered=True)
+        elems.append(Spacer(1, 8))
+    if s.get('risks'):
+        elems += section_head('Risks to know about')
+        elems += bullets(as_list(s['risks']))
+        elems.append(Spacer(1, 8))
+    if automations:
+        note = platform_note(data, verdict_counts(automations))
+        if note:
+            elems += section_head('Where an agent platform helps, and where it does not')
+            elems += bullets(note)
+            elems.append(Spacer(1, 8))
     return elems
 
 
-# ── Score helper ──────────────────────────────────────────────────────────────
-def agent_score(ag):
-    """Return (score, kind): maturity for claude-code agents, readiness otherwise."""
-    if ag.get('migration_readiness') is not None:
-        return ag['migration_readiness'], 'readiness'
-    return ag.get('maturity_score', ag.get('trinity_score', 0)), 'maturity'
-
-
-# ── Agent Inventory ───────────────────────────────────────────────────────────
-def agent_inventory(data):
-    agents = data.get('agents', [])
-    elems  = [section_head('Agent Inventory'), Spacer(1, 8)]
-
-    if not agents:
-        elems.append(Paragraph('No agents found.', STYLES['body']))
-        return elems
-
-    headers = ['Agent', 'Paradigm', 'Purpose', 'Role', 'Autonomy', 'Score', 'Key Gaps']
-    hrow = [Paragraph(h, ps('th2', fontName=FONT_BOLD, fontSize=8,
-                             textColor=FOIL, leading=11))
-            for h in headers]
-    rows = [hrow]
-
-    for ag in agents:
-        score, kind = agent_score(ag)
-        gaps  = ag.get('gaps', [])
-        gap_str = '; '.join(g.split('→')[0].strip() if '→' in g else g
-                            for g in gaps[:2])
-        if len(gaps) > 2:
-            gap_str += f' +{len(gaps)-2}'
-
-        sc = score_color(score)
-        score_ps = ps('sc2', fontName=FONT_BOLD, fontSize=9, textColor=sc, leading=11)
+# ── decision table ────────────────────────────────────────────────────────────
+def decision_table(automations):
+    if not automations:
+        return []
+    elems = section_head('The decision, one row per automation')
+    rows = [[Paragraph(h, TH) for h in ('Automation', 'Verdict', 'Why', 'What we saw', 'Effort')]]
+    for a in automations:
+        v = a['verdict'].lower()
+        conf = str(a.get('confidence', '')).lower()
+        verdict_cell = [verdict_chip(v)]
+        if conf:
+            verdict_cell += [Spacer(1, 3), Paragraph(f'{esc(conf)} confidence', TD_SUB)]
+        evidence = as_list(a.get('evidence'))[:4]
         rows.append([
-            Paragraph(f'<b>{ag.get("name","?")}</b>', STYLES['td_bold']),
-            Paragraph(ag.get('paradigm', 'claude-code'), STYLES['td']),
-            Paragraph((ag.get('purpose') or '—')[:55], STYLES['td']),
-            Paragraph(ag.get('role', 'specialist'), STYLES['td']),
-            Paragraph(ag.get('autonomy_level', 'basic'), STYLES['td']),
-            Paragraph(f'<b>{score}%</b>', score_ps),
-            Paragraph(gap_str or '—', STYLES['td']),
+            [Paragraph(esc(soft_name(a.get('name'))), TD_BOLD), Spacer(1, 2),
+             Paragraph(esc(kind_label(a)), TD_SUB)],
+            verdict_cell,
+            Paragraph(esc(a.get('verdict_reason', '')), TD),
+            [Paragraph(esc(e), TD_SUB) for e in evidence] or Paragraph('-', TD_SUB),
+            Paragraph(esc(a.get('effort', '-')), TD),
         ])
-
-    cw = [CW * r for r in (0.13, 0.10, 0.20, 0.09, 0.11, 0.08, 0.29)]
-    t = Table(rows, colWidths=cw, repeatRows=1)
-    t.setStyle(TableStyle([
-        ('BACKGROUND',    (0, 0), (-1, 0), CARD_ALT),
+    t = Table(rows, colWidths=[CW * r for r in (0.21, 0.13, 0.31, 0.26, 0.09)], repeatRows=1)
+    t.setStyle(TableStyle(GRID + [
+        ('BACKGROUND', (0, 0), (-1, 0), CARD_ALT),
         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [CARD_BG, CARD_ALT]),
-        ('BOX',           (0, 0), (-1, -1), 0.5, HAIRLINE),
-        ('INNERGRID',     (0, 0), (-1, -1), 0.3, HAIRLINE),
-        ('TOPPADDING',    (0, 0), (-1, -1), 6),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-        ('LEFTPADDING',   (0, 0), (-1, -1), 7),
-        ('RIGHTPADDING',  (0, 0), (-1, -1), 7),
-        ('VALIGN',        (0, 0), (-1, -1), 'TOP'),
-        ('LINEABOVE',     (0, 1), (-1, 1), 1, RED),
+        ('LINEABOVE', (0, 1), (-1, 1), 1, RED),
     ]))
     elems.append(t)
-
-    legend_ps = ps('leg', fontSize=7.5, textColor=CHROME, spaceAfter=0)
     elems.append(Spacer(1, 5))
     elems.append(Paragraph(
-        f'<font color="#2F9E6B"><b>80-100 Well-designed</b></font>  '
-        f'<font color="#E8855A"><b>60-79 Functional · 40-59 Needs improvement</b></font>  '
-        f'<font color="#DC2828"><b>0-39 Early stage</b></font>   '
-        f'Score = fleet maturity for claude-code agents; migration readiness for other paradigms.',
-        legend_ps,
-    ))
+        'Confidence says how much of the verdict rests on what the files show. Failure cost, '
+        'real volume and how often people change an automation are not in the files: '
+        'the questions for each owner are listed with the details below. '
+        'Effort: None, Small (up to a day), Medium (a few days, run beside the old one before '
+        'switching), Large (a week or more).', CAPTION))
     elems.append(Spacer(1, 12))
     return elems
 
 
-# ── Fleet Diagram ─────────────────────────────────────────────────────────────
-def fleet_diagram(data):
-    topology = data.get('fleet_topology', {})
-    diagram  = topology.get('ascii_diagram', '')
-    notes    = topology.get('notes', [])
+# ── what to do next ───────────────────────────────────────────────────────────
+DEFAULT_NEXT = {
+    'keep': ['Leave these running where they are.',
+             'Make sure each one alerts a person when a run fails.',
+             'Look again only if people start adding rules or AI steps to them.'],
+    'wrap': ['Keep the workflow unchanged and give it a webhook an agent can call.',
+             'Have the agent show a person what is about to be sent or written, and wait for a yes.',
+             'Run it that way for two weeks, then decide which approvals can be dropped.'],
+    'rebuild': ['Start with the one that changes most often or fails most often.',
+                'Build the agent, run it beside the old workflow, compare the results.',
+                'Switch the old workflow off only after the agent has matched it.'],
+}
 
-    elems = [section_head('Fleet Architecture'), Spacer(1, 8)]
 
-    if diagram:
-        lines = diagram.replace('\\n', '\n').split('\n')
-        diagram_content = []
-        for line in lines:
-            safe = (line
-                    .replace('&', '&amp;')
-                    .replace('<', '&lt;')
-                    .replace('>', '&gt;')
-                    .replace(' ', '&nbsp;'))
-            diagram_content.append(Paragraph(safe, STYLES['mono']))
-
-        box = Table([[diagram_content]], colWidths=[CW])
-        box.setStyle(TableStyle([
-            ('BACKGROUND',    (0, 0), (-1, -1), CARD_BG),
-            ('BOX',           (0, 0), (-1, -1), 0.5, HAIRLINE),
-            ('TOPPADDING',    (0, 0), (-1, -1), 12),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
-            ('LEFTPADDING',   (0, 0), (-1, -1), 16),
-            ('RIGHTPADDING',  (0, 0), (-1, -1), 16),
-        ]))
-        elems.append(box)
-
-    if notes:
+def next_steps(data, automations, agents):
+    ns = data.get('next_steps') or {}
+    elems = []
+    if automations:
+        counts = verdict_counts(automations)
+        cells, colors = [], []
+        for v in VERDICTS:
+            if not counts[v]:
+                continue
+            items = as_list(ns.get(v)) or DEFAULT_NEXT[v]
+            head = ps('nh', fontName=FONT_BOLD, fontSize=9.5, textColor=VERDICT_COLOR[v],
+                      leading=13, spaceAfter=5)
+            item = ps('ni', fontSize=8.5, leading=12, leftIndent=8, spaceAfter=4)
+            cells.append([Paragraph(f'{v.capitalize()} ({counts[v]})', head)]
+                         + [Paragraph(f'-&nbsp;{esc(i)}', item) for i in items])
+            colors.append(VERDICT_COLOR[v])
+        if cells:
+            elems += section_head('What to do next')
+            t = Table([cells], colWidths=[CW / len(cells)] * len(cells))
+            style = GRID + [('BACKGROUND', (0, 0), (-1, -1), CARD_BG),
+                            ('TOPPADDING', (0, 0), (-1, -1), 10),
+                            ('LEFTPADDING', (0, 0), (-1, -1), 10)]
+            for i, c in enumerate(colors):
+                style.append(('LINEABOVE', (i, 0), (i, 0), 3, c))
+            t.setStyle(TableStyle(style))
+            elems += [t, Spacer(1, 12)]
+    agent_items = as_list(ns.get('agents'))
+    if agents and agent_items:
+        elems += section_head('What to do next: existing agents')
+        elems += bullets(agent_items, style=ps('nb', fontSize=9, leading=13, leftIndent=12,
+                                               spaceAfter=3))
+        elems.append(Spacer(1, 12))
+    # reports written before 3.0 carry phases instead
+    roadmap = data.get('roadmap') or {}
+    if not ns and roadmap:
+        elems += section_head('Improvement roadmap')
+        for key in ('phase1', 'phase2', 'phase3', 'phase4'):
+            ph = roadmap.get(key)
+            if not ph:
+                continue
+            elems.append(Paragraph(esc(ph.get('title', key)), TD_BOLD))
+            elems += bullets(as_list(ph.get('items')),
+                             style=ps('rb', fontSize=8.5, leading=12, leftIndent=12, spaceAfter=2))
+            elems.append(Spacer(1, 6))
         elems.append(Spacer(1, 6))
-        note_ps = ps('note', textColor=FOIL, fontSize=8.5, leading=13,
-                     leftIndent=12, spaceAfter=3)
-        for note in notes:
-            elems.append(Paragraph(
-                f'<font color="#DC2828">—</font>  {note}', note_ps))
-
-    elems.append(Spacer(1, 12))
     return elems
 
 
-# ── Architecture Recommendations ──────────────────────────────────────────────
-def fleet_recommendations(data):
-    topology = data.get('fleet_topology', {})
-    notes    = topology.get('notes', [])
-    hub      = topology.get('hub')
-    kb       = topology.get('knowledge_brain')
-    managers = topology.get('domain_managers', [])
-    specs    = topology.get('specialists', [])
-
-    elems = [section_head('Architecture Recommendations'), Spacer(1, 8)]
-
-    recs = []
-    if hub:
-        recs.append(('Hub / Orchestrator', hub,
-                     'Single entry point for routing work across the fleet. All user-facing '
-                     'requests arrive here; the hub delegates to domain managers and specialists.'))
-    else:
-        recs.append(('Hub / Orchestrator', 'None identified',
-                     'No hub agent detected. Designate the highest-scoring agent as your '
-                     'orchestrator and give it a clear directive: route work, don\'t do everything.'))
-
-    if kb:
-        recs.append(('Knowledge Brain', kb,
-                     'Holds institutional memory that other agents query. Wire domain managers '
-                     'to consult this agent before answering questions that require context.'))
-    else:
-        recs.append(('Knowledge Brain', 'Not present — recommend adding',
-                     'Your fleet lacks a shared knowledge layer. A Cornelius-style agent — a '
-                     'long-running agent with structured memory — lets every other agent query '
-                     'for institutional knowledge, market context, and strategic guidance.'))
-
-    if managers:
-        recs.append(('Domain Managers', ', '.join(managers),
-                     'Own a domain (product, marketing, finance) and coordinate the specialists '
-                     'beneath them. Each should have a clear scope and explicit delegation rules.'))
-
-    if specs:
-        recs.append(('Specialists', ', '.join(specs),
-                     'Execute specific tasks. Give each agent structured skills so its capabilities '
-                     'are discoverable by domain managers.'))
-
-    recs.append(('Canon Layer', 'Not yet adopted',
-                 'Agents that produce shared facts write them to canon/agents/<name>/. Consuming '
-                 'agents read current data without ad-hoc queries — the connective tissue of a '
-                 'coherent, non-redundant fleet.'))
-
-    cat_ps  = ps('rcat', fontName=FONT_BOLD, fontSize=8.5, textColor=INK, leading=12)
-    val_ps  = ps('rval', fontName=FONT_BOLD, fontSize=8, textColor=RED, leading=11)
-    body_ps = ps('rbod', fontSize=8, textColor=FOIL, leading=11, spaceAfter=0)
-
-    rows = []
-    for cat, val, desc in recs:
-        rows.append([
-            Paragraph(cat, cat_ps),
-            [Paragraph(val, val_ps), Spacer(1, 2), Paragraph(desc, body_ps)],
-        ])
-
-    t = Table(rows, colWidths=[CW * 0.22, CW * 0.78])
-    t.setStyle(TableStyle([
-        ('VALIGN',         (0, 0), (-1, -1), 'TOP'),
-        ('ROWBACKGROUNDS', (0, 0), (-1, -1), [CARD_BG, CARD_ALT]),
-        ('BOX',            (0, 0), (-1, -1), 0.5, HAIRLINE),
-        ('INNERGRID',      (0, 0), (-1, -1), 0.3, HAIRLINE),
-        ('TOPPADDING',     (0, 0), (-1, -1), 8),
-        ('BOTTOMPADDING',  (0, 0), (-1, -1), 8),
-        ('LEFTPADDING',    (0, 0), (-1, -1), 10),
-        ('RIGHTPADDING',   (0, 0), (-1, -1), 10),
-        ('LINEAFTER',      (0, 0), (0, -1), 1.5, RED),
-    ]))
-    elems.append(t)
-
-    if notes:
-        elems.append(Spacer(1, 8))
-        note_ps = ps('anote', textColor=FOIL, fontSize=8.5, leading=13,
-                     leftIndent=12, spaceAfter=3)
-        for note in notes:
-            elems.append(Paragraph(f'<font color="#DC2828">—</font>  {note}', note_ps))
-
-    elems.append(Spacer(1, 12))
-    return elems
-
-
-# ── Marketplace Upgrade Paths ─────────────────────────────────────────────────
-def upgrade_paths_section(data):
-    paths = data.get('upgrade_paths', [])
-    if not paths:
-        return []
-
-    elems = [section_head('Making Your Agents Useful — Marketplace Upgrade Paths'),
-             Spacer(1, 8)]
-
-    intro_ps = ps('upi', fontSize=8.5, textColor=FOIL, leading=12, spaceAfter=8)
-    elems.append(Paragraph(
-        'Each recommendation below maps to an installable skill from the abilities '
-        'plugin marketplace — run the skill on the target agent and the upgrade is applied. '
-        'This is what turns the report into a work order.', intro_ps))
-
-    headers = ['Need', 'Install', 'Target agent(s)', 'Why']
-    hrow = [Paragraph(h, ps('uph', fontName=FONT_BOLD, fontSize=8,
-                             textColor=FOIL, leading=11))
-            for h in headers]
-    rows = [hrow]
-
-    skill_ps = ps('ups', fontName=FONT_BOLD, fontSize=8, textColor=RED, leading=11)
-    for p_ in paths:
-        rows.append([
-            Paragraph(p_.get('need', '—'), STYLES['td_bold']),
-            Paragraph(f"/{p_.get('skill', '—')}", skill_ps),
-            Paragraph(', '.join(p_.get('targets', [])) or '—', STYLES['td']),
-            Paragraph(p_.get('note', ''), STYLES['td']),
-        ])
-
-    cw = [CW * r for r in (0.16, 0.26, 0.20, 0.38)]
-    t = Table(rows, colWidths=cw, repeatRows=1)
-    t.setStyle(TableStyle([
-        ('BACKGROUND',    (0, 0), (-1, 0), CARD_ALT),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [CARD_BG, CARD_ALT]),
-        ('BOX',           (0, 0), (-1, -1), 0.5, HAIRLINE),
-        ('INNERGRID',     (0, 0), (-1, -1), 0.3, HAIRLINE),
-        ('TOPPADDING',    (0, 0), (-1, -1), 6),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-        ('LEFTPADDING',   (0, 0), (-1, -1), 7),
-        ('RIGHTPADDING',  (0, 0), (-1, -1), 7),
-        ('VALIGN',        (0, 0), (-1, -1), 'TOP'),
-        ('LINEABOVE',     (0, 1), (-1, 1), 1, RED),
-    ]))
-    elems.append(t)
-    elems.append(Spacer(1, 12))
-    return elems
-
-
-# ── Per-agent Detail Cards ────────────────────────────────────────────────────
-def per_agent_details(data):
-    agents = data.get('agents', [])
+# ── existing agents ───────────────────────────────────────────────────────────
+def agents_table(agents):
     if not agents:
         return []
-
-    elems = [section_head('Agent Detail Cards'), Spacer(1, 8)]
-
-    role_colors = {
-        'hub':             INK,
-        'orchestrator':    INK,
-        'knowledge':       BLUE_AB,
-        'knowledge brain': BLUE_AB,
-        'domain-manager':  HexColor('#2D6A4F'),
-        'domain manager':  HexColor('#2D6A4F'),
-        'specialist':      FOIL,
-    }
-
-    for idx, ag in enumerate(agents):
-        name     = ag.get('name', 'Unknown')
-        score, kind = agent_score(ag)
-        label    = score_label(score)
-        sc       = score_color(score)
-        role     = ag.get('role', 'specialist')
-        paradigm = ag.get('paradigm', 'claude-code')
-        purpose  = ag.get('purpose') or ''
-        autonomy = ag.get('autonomy_level', 'basic')
-        gaps     = ag.get('gaps', [])
-        wins     = ag.get('quick_wins', [])
-        structs  = ag.get('structural_changes', [])
-
-        role_color = role_colors.get(role.lower(), FOIL)
-
-        # ── Agent header strip ─────────────────────────────────────────────
-        name_ps  = ps('an', fontName=FONT_BOLD, fontSize=13, textColor=CARD_BG, leading=16)
-        role_ps  = ps('ar', fontName=FONT_BOLD, fontSize=7.5, textColor=CARD_BG, leading=10)
-        score_ps = ps('as', fontName=FONT_BOLD, fontSize=22, textColor=CARD_BG,
-                      leading=26, alignment=TA_RIGHT)
-        lbl_ps   = ps('al', fontSize=7.5, textColor=CARD_BG, leading=10, alignment=TA_RIGHT)
-
-        role_line = role.upper() if paradigm == 'claude-code' else f'{role.upper()} · {paradigm.upper()}'
-        hdr = Table([[
-            [Paragraph(name, name_ps), Paragraph(role_line, role_ps)],
-            [Paragraph(f'{score}%', score_ps), Paragraph(f'{label} · {kind}', lbl_ps)],
-        ]], colWidths=[CW * 0.70, CW * 0.30])
-        hdr.setStyle(TableStyle([
-            ('BACKGROUND',    (0, 0), (-1, -1), role_color),
-            ('TOPPADDING',    (0, 0), (-1, -1), 12),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
-            ('LEFTPADDING',   (0, 0), (0, -1), 16),
-            ('RIGHTPADDING',  (-1, 0), (-1, -1), 16),
-            ('VALIGN',        (0, 0), (-1, -1), 'MIDDLE'),
-        ]))
-
-        card_elems = [hdr]
-
-        # ── Purpose + autonomy ─────────────────────────────────────────────
-        if purpose:
-            meta_ps = ps('ameta', fontSize=8.5, textColor=FOIL, leading=12, spaceAfter=2)
-            auto_ps = ps('aauto', fontSize=7.5, textColor=CHROME, leading=10)
-            card_elems.append(Spacer(1, 10))
-            card_elems.append(Paragraph(purpose[:260] + ('…' if len(purpose) > 260 else ''), meta_ps))
-            card_elems.append(Spacer(1, 2))
-            card_elems.append(Paragraph(
-                f'Autonomy level: <b>{autonomy}</b> · Paradigm: <b>{paradigm}</b>', auto_ps))
-
-        card_elems.append(Spacer(1, 8))
-
-        # ── Gaps + wins two-column ─────────────────────────────────────────
-        col_h  = ps('ch', fontName=FONT_BOLD, fontSize=8.5, textColor=INK,
-                    leading=11, spaceAfter=4)
-        gi_ps  = ps('gi', fontSize=8, textColor=INK, leading=11,
-                    leftIndent=4, spaceAfter=1, fontName=FONT_BOLD)
-        gd_ps  = ps('gd', fontSize=7.5, textColor=FOIL, leading=10,
-                    leftIndent=14, spaceAfter=5)
-        wi_ps  = ps('wi', fontSize=8, textColor=FOIL, leading=11,
-                    leftIndent=4, spaceAfter=2)
-        si_ps  = ps('si', fontSize=8, textColor=CHROME, leading=11,
-                    leftIndent=4, spaceAfter=2)
-
-        gap_items = [Paragraph('Gaps to address', col_h)]
-        if gaps:
-            for g in gaps:
-                short  = g.split('→')[0].strip() if '→' in g else g
-                detail = g.split('→', 1)[1].strip() if '→' in g else ''
-                gap_items.append(Paragraph(
-                    f'<font color="#DC2828">▸</font> {short[:70]}', gi_ps))
-                if detail:
-                    gap_items.append(Paragraph(detail[:200], gd_ps))
-        else:
-            gap_items.append(Paragraph('No gaps — well-structured.', STYLES['td']))
-
-        win_items = [Paragraph('Quick wins', col_h)]
-        if wins:
-            for w in wins:
-                win_items.append(Paragraph(
-                    f'<font color="#2F9E6B">✓</font>  {w}', wi_ps))
-        else:
-            win_items.append(Paragraph('Structural work needed first.', STYLES['td']))
-
-        if structs:
-            win_items.append(Spacer(1, 6))
-            win_items.append(Paragraph('Longer-term changes', col_h))
-            for s in structs:
-                win_items.append(Paragraph(f'◷  {s}', si_ps))
-
-        two_col = Table([[gap_items, win_items]],
-                        colWidths=[CW * 0.54, CW * 0.46])
-        two_col.setStyle(TableStyle([
-            ('VALIGN',        (0, 0), (-1, -1), 'TOP'),
-            ('BOX',           (0, 0), (-1, -1), 0.5, HAIRLINE),
-            ('INNERGRID',     (0, 0), (-1, -1), 0.3, HAIRLINE),
-            ('BACKGROUND',    (0, 0), (0, -1), CARD_BG),
-            ('BACKGROUND',    (1, 0), (1, -1), CARD_ALT),
-            ('TOPPADDING',    (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
-            ('LEFTPADDING',   (0, 0), (-1, -1), 12),
-            ('RIGHTPADDING',  (0, 0), (-1, -1), 12),
-        ]))
-        card_elems.append(two_col)
-
-        elems.append(KeepTogether(card_elems))
-        if idx < len(agents) - 1:
-            elems.append(Spacer(1, 16))
-
-    elems.append(Spacer(1, 12))
-    return elems
-
-
-# ── Roadmap ───────────────────────────────────────────────────────────────────
-def migration_roadmap(data):
-    roadmap = data.get('roadmap', {})
-    elems   = [section_head('Fleet Improvement Roadmap'), Spacer(1, 8)]
-
-    phase_defs = [
-        ('phase1', 'Phase 1 — Fix foundations',        RED,    CARD_BG),
-        ('phase2', 'Phase 2 — Build capabilities',     INK,    CARD_BG),
-        ('phase3', 'Phase 3 — Connect the fleet',      FOIL,   CARD_ALT),
-        ('phase4', 'Phase 4 — Autonomous deployment',  CHROME, CARD_ALT),
-    ]
-
-    cells = []
-    for key, default_title, title_color, bg in phase_defs:
-        phase = roadmap.get(key, {})
-        if not phase:
-            continue
-        title = phase.get('title', default_title)
-        items = phase.get('items', [])
-        head = ps('ph2', fontName=FONT_BOLD, fontSize=8.5, textColor=title_color,
-                  leading=12, spaceAfter=5)
-        item_ps = ps('pi2', fontSize=8, textColor=FOIL, leading=11,
-                     leftIndent=8, spaceAfter=2)
-        cell = [Paragraph(title.replace('\n', '<br/>'), head)]
-        for item in items:
-            cell.append(Paragraph(
-                f'<font color="#DC2828">·</font> {item}', item_ps))
-        cells.append((cell, bg))
-
-    if not cells:
-        elems.append(Paragraph('No roadmap data.', STYLES['body']))
-        return elems
-
-    n     = len(cells)
-    col_w = CW / n
-
-    style_cmds = [
-        ('VALIGN',        (0, 0), (-1, -1), 'TOP'),
-        ('BOX',           (0, 0), (-1, -1), 0.5, HAIRLINE),
-        ('INNERGRID',     (0, 0), (-1, -1), 0.3, HAIRLINE),
-        ('TOPPADDING',    (0, 0), (-1, -1), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
-        ('LEFTPADDING',   (0, 0), (-1, -1), 10),
-        ('RIGHTPADDING',  (0, 0), (-1, -1), 10),
-        ('LINEABOVE',     (0, 0), (0, -1), 3, RED),
-    ]
-    for i, (_, bg) in enumerate(cells):
-        style_cmds.append(('BACKGROUND', (i, 0), (i, 0), bg))
-
-    table = Table([[c for c, _ in cells]], colWidths=[col_w] * n)
-    table.setStyle(TableStyle(style_cmds))
-    elems.append(table)
-    elems.append(Spacer(1, 12))
-    return elems
-
-
-# ── Quick Wins ────────────────────────────────────────────────────────────────
-def quick_wins(data):
-    wins  = data.get('quick_wins', [])
-    elems = [section_head('Quick Wins'), Spacer(1, 8)]
-
-    if not wins:
-        elems.append(Paragraph('No quick wins identified.', STYLES['body']))
-        return elems
-
-    win_ps = ps('qw', fontSize=9, textColor=FOIL, leading=13,
-                leftIndent=12, spaceAfter=4)
-    mid   = (len(wins) + 1) // 2
-    left  = [Paragraph(f'<font color="#2F9E6B">✓</font>  {w}', win_ps)
-             for w in wins[:mid]]
-    right = [Paragraph(f'<font color="#2F9E6B">✓</font>  {w}', win_ps)
-             for w in wins[mid:]]
-
-    t = Table([[left, right]], colWidths=[CW / 2 - 4, CW / 2 - 4])
-    t.setStyle(TableStyle([
-        ('VALIGN',        (0, 0), (-1, -1), 'TOP'),
-        ('TOPPADDING',    (0, 0), (-1, -1), 0),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
-        ('LEFTPADDING',   (0, 0), (-1, -1), 0),
-        ('RIGHTPADDING',  (0, 0), (-1, -1), 6),
+    elems = section_head('Existing agents: how well they are built')
+    rows = [[Paragraph(h, TH) for h in ('Agent', 'What it does', 'Build quality', 'Main gaps')]]
+    for a in agents:
+        score, kind = agent_score(a)
+        gaps = [g.split('→')[0].split('->')[0].strip() for g in as_list(a.get('gaps'))]
+        if len(gaps) > 4:
+            gaps = gaps[:4] + [f'and {len(gaps) - 4} more (appendix)']
+        sc = ps('sc', fontName=FONT_BOLD, fontSize=9, textColor=HexColor(score_hex(score)),
+                leading=11)
+        rows.append([
+            [Paragraph(esc(soft_name(a.get('name'))), TD_BOLD), Spacer(1, 2),
+             Paragraph(esc(kind_label(a)), TD_SUB)],
+            Paragraph(esc(a.get('purpose') or '-'), TD),
+            [Paragraph('-' if score is None else f'{score}%', sc),
+             Paragraph(esc(score_label(score)) + (' (readiness)' if kind == 'readiness' else ''),
+                       TD_SUB)],
+            [Paragraph(esc(g), TD_SUB) for g in gaps] or Paragraph('None found', TD_SUB),
+        ])
+    t = Table(rows, colWidths=[CW * r for r in (0.20, 0.36, 0.14, 0.30)], repeatRows=1)
+    t.setStyle(TableStyle(GRID + [
+        ('BACKGROUND', (0, 0), (-1, 0), CARD_ALT),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [CARD_BG, CARD_ALT]),
+        ('LINEABOVE', (0, 1), (-1, 1), 1, RED),
     ]))
     elems.append(t)
-    elems.append(Spacer(1, 10))
+    elems.append(Spacer(1, 5))
+    elems.append(Paragraph(
+        'Build quality is a 0-100 check of how the agent is put together: clear instructions, '
+        'named skills, memory, secrets kept out of the code, ready to deploy. It is a different '
+        'measure from the keep / wrap / rebuild verdict and the two are never averaged. '
+        'The exact gaps are in the appendix.', CAPTION))
+    elems.append(Spacer(1, 12))
     return elems
 
 
-# ── Main ──────────────────────────────────────────────────────────────────────
+# ── per-automation detail ─────────────────────────────────────────────────────
+DETAIL_LIMIT = 40      # above this, keep items stay in the table only
+
+
+def automation_details(automations):
+    if not automations:
+        return []
+    shown = automations
+    note = None
+    if len(automations) > DETAIL_LIMIT:
+        shown = [a for a in automations if a['verdict'].lower() != 'keep']
+        note = (f'{len(automations) - len(shown)} keep items are listed in the decision table '
+                'only; details are shown for the ones that need action.')
+    if not shown:
+        return []
+    elems = section_head('Details per automation')
+    if note:
+        elems += [Paragraph(esc(note), CAPTION), Spacer(1, 6)]
+
+    lab = ps('dl', fontName=FONT_BOLD, fontSize=8, textColor=INK, leading=11)
+    val = ps('dv', fontSize=8.5, leading=12, spaceAfter=2)
+    for a in shown:
+        v = a['verdict'].lower()
+        name_ps = ps('dn', fontName=FONT_BOLD, fontSize=11, textColor=INK, leading=14)
+        conf = str(a.get('confidence', '')).lower()
+        right = [verdict_chip(v, size=9)]
+        tag = ' - '.join(x for x in (f'{conf} confidence' if conf else '',
+                                     f"effort: {a['effort']}" if a.get('effort') else '') if x)
+        if tag:
+            right += [Spacer(1, 3), Paragraph(esc(tag),
+                                              ps('dc', fontSize=7.5, textColor=CHROME,
+                                                 leading=10, alignment=TA_RIGHT))]
+        chip_holder = Table([[right]], colWidths=[CW * 0.22])
+        chip_holder.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'RIGHT'),
+                                         ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                                         ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                                         ('TOPPADDING', (0, 0), (-1, -1), 0),
+                                         ('BOTTOMPADDING', (0, 0), (-1, -1), 0)]))
+        hdr = Table([[[Paragraph(esc(soft_name(a.get('name'))), name_ps),
+                       Paragraph(esc(kind_label(a)), TD_SUB)], chip_holder]],
+                    colWidths=[CW * 0.74, CW * 0.26])
+        hdr.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), CARD_ALT),
+            ('BOX', (0, 0), (-1, -1), 0.5, HAIRLINE),
+            ('LINEBEFORE', (0, 0), (0, -1), 4, VERDICT_COLOR[v]),
+            ('TOPPADDING', (0, 0), (-1, -1), 8), ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+            ('LEFTPADDING', (0, 0), (0, -1), 12), ('RIGHTPADDING', (-1, 0), (-1, -1), 10),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ]))
+
+        fields = []
+
+        def add(label, value):
+            items = as_list(value)
+            if not items:
+                return
+            if isinstance(value, str):
+                cell = Paragraph(esc(value), val)
+            else:
+                cell = [Paragraph(f'-&nbsp;{esc(i)}', val) for i in items[:14]]
+            fields.append([Paragraph(label, lab), cell])
+
+        add('What it does', a.get('purpose') or '')
+        add('Why this verdict', a.get('verdict_reason') or '')
+        add('What we saw', as_list(a.get('evidence')))
+        add('Next step', a.get('next_step') or '')
+        add('Risks', as_list(a.get('risks')))
+        add('Ask the owner', as_list(a.get('questions')))
+        if a.get('owner'):
+            add('Owner', a['owner'])
+        body = Table(fields or [[Paragraph('', lab), Paragraph('-', val)]],
+                     colWidths=[CW * 0.19, CW * 0.81])
+        body.setStyle(TableStyle(GRID + [('BACKGROUND', (0, 0), (-1, -1), CARD_BG),
+                                         ('LEFTPADDING', (0, 0), (0, -1), 12)]))
+        elems.append(KeepTogether([hdr, body]) if len(fields) <= 5 else hdr)
+        if len(fields) > 5:
+            elems.append(body)
+        elems.append(Spacer(1, 12))
+    return elems
+
+
+# ── appendix ──────────────────────────────────────────────────────────────────
+RUBRIC = [
+    ('Only fixed steps (fetch, map, filter, send); no AI step', 'Keep'),
+    ('Runs every few minutes or on every event; cost per run matters', 'Keep'),
+    ('One AI call used as a fixed step, no free text in, little branching', 'Keep'),
+    ('Fixed steps, but it sends email, writes to the CRM, posts publicly or moves money '
+     'and no person approves it', 'Wrap, with an approval step'),
+    ('Fixed steps, but a person decides when to run it and checks the result', 'Wrap'),
+    ('An AI agent step, several chained AI calls, AI reading free text (email, chat, '
+     'transcripts, forms)', 'Rebuild'),
+    ('Many IF / Switch branches sorting free text by hand-written rules', 'Rebuild'),
+    ('AI plus state kept between runs in a sheet or database', 'Rebuild, with memory'),
+]
+
+
+def appendix(data, automations, agents):
+    elems = [PageBreak()]
+    title = ps('apt', fontName=FONT_BOLD, fontSize=16, textColor=INK, leading=20)
+    elems += [Paragraph('Appendix: for the technical team', title), Spacer(1, 4),
+              Paragraph('How the verdicts were reached, how the agents should be organised, '
+                        'and the exact fixes. Nothing here is needed to make the decisions '
+                        'on page one.', BODY), Spacer(1, 12)]
+
+    if automations:
+        elems += section_head('How a verdict is reached')
+        rows = [[Paragraph('What the automation looks like', TH), Paragraph('Verdict', TH)]]
+        rows += [[Paragraph(esc(a), TD), Paragraph(esc(b), TD_BOLD)] for a, b in RUBRIC]
+        t = Table(rows, colWidths=[CW * 0.72, CW * 0.28], repeatRows=1)
+        t.setStyle(TableStyle(GRID + [('BACKGROUND', (0, 0), (-1, 0), CARD_ALT),
+                                      ('ROWBACKGROUNDS', (0, 1), (-1, -1), [CARD_BG, CARD_ALT])]))
+        elems += [t, Spacer(1, 5)]
+        scan = data.get('scan') or {}
+        if scan:
+            bits = []
+            if scan.get('json_files_read') is not None:
+                bits.append(f"{scan['json_files_read']} JSON files read")
+            if scan.get('duplicates_skipped'):
+                bits.append(f"{scan['duplicates_skipped']} duplicate copies skipped")
+            if scan.get('multi_workflow_files'):
+                bits.append(f"{scan['multi_workflow_files']} multi-workflow export files split")
+            if scan.get('inventory_rows'):
+                bits.append(f"{scan['inventory_rows']} automations taken from a described list")
+            if bits:
+                elems.append(Paragraph(esc('Scan: ' + ', '.join(bits) + '.'), CAPTION))
+        elems.append(Paragraph(
+            'Workflow files are read by a fixed script, so the same export gives the same '
+            'signals every time. Verdicts marked "from description" rest on what a person '
+            'wrote down about the automation, not on its code.', CAPTION))
+        elems.append(Spacer(1, 12))
+
+    topo = data.get('fleet_topology') or {}
+    diagram = topo.get('ascii_diagram', '')
+    if diagram or topo.get('hub') or topo.get('notes'):
+        elems += section_head('How the agents should be organised')
+        if diagram:
+            lines = [Paragraph(''.join(c if 32 <= ord(c) < 127 else ' ' for c in l)
+                               .replace('&', '&amp;').replace('<', '&lt;')
+                               .replace('>', '&gt;').replace(' ', '&nbsp;') or '&nbsp;', MONO)
+                     for l in diagram.replace('\\n', '\n').split('\n')]
+            box = Table([[lines]], colWidths=[CW])
+            box.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), CARD_BG),
+                                     ('BOX', (0, 0), (-1, -1), 0.5, HAIRLINE),
+                                     ('TOPPADDING', (0, 0), (-1, -1), 10),
+                                     ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
+                                     ('LEFTPADDING', (0, 0), (-1, -1), 14)]))
+            elems += [box, Spacer(1, 6)]
+        roles = []
+        if topo.get('hub'):
+            roles.append(('Coordinator', topo['hub'],
+                          'One agent receives requests and hands work to the others.'))
+        if topo.get('knowledge_brain'):
+            roles.append(('Shared knowledge', topo['knowledge_brain'],
+                          'Holds what the company knows; the other agents ask it.'))
+        if topo.get('domain_managers'):
+            roles.append(('Area leads', some(topo['domain_managers'], 12),
+                          'Each owns one area (marketing, sales, product) and its specialists.'))
+        if topo.get('specialists'):
+            roles.append(('Specialists', some(topo['specialists'], 12),
+                          'Each does one kind of task.'))
+        if roles:
+            rows = [[Paragraph(esc(r), TD_BOLD), Paragraph(esc(who), TD), Paragraph(esc(d), TD)]
+                    for r, who, d in roles]
+            t = Table(rows, colWidths=[CW * 0.20, CW * 0.36, CW * 0.44])
+            t.setStyle(TableStyle(GRID + [('ROWBACKGROUNDS', (0, 0), (-1, -1), [CARD_BG, CARD_ALT])]))
+            elems += [t, Spacer(1, 6)]
+        elems += bullets(as_list(topo.get('notes')),
+                         style=ps('tn2', fontSize=8.5, leading=12, leftIndent=12, spaceAfter=3))
+        elems.append(Spacer(1, 12))
+
+    paths = data.get('upgrade_paths') or []
+    if paths:
+        elems += section_head('Installable fixes')
+        elems.append(Paragraph(
+            'Each row is a skill from the abilities plugin marketplace. Run it on the target '
+            'and the change is applied.', CAPTION))
+        elems.append(Spacer(1, 5))
+        rows = [[Paragraph(h, TH) for h in ('Need', 'Run', 'On', 'Why')]]
+        cmd = ps('cmd', fontName=FONT_MONO, fontSize=7.5, textColor=INK, leading=10)
+        for p_ in paths:
+            rows.append([Paragraph(esc(p_.get('need', '-')), TD_BOLD),
+                         Paragraph(esc('/' + str(p_.get('skill', '-'))), cmd),
+                         Paragraph(esc(some(p_.get('targets')) or 'the whole fleet'), TD),
+                         Paragraph(esc(p_.get('note', '')), TD)])
+        t = Table(rows, colWidths=[CW * r for r in (0.15, 0.34, 0.18, 0.33)], repeatRows=1)
+        t.setStyle(TableStyle(GRID + [('BACKGROUND', (0, 0), (-1, 0), CARD_ALT),
+                                      ('ROWBACKGROUNDS', (0, 1), (-1, -1), [CARD_BG, CARD_ALT])]))
+        elems += [t, Spacer(1, 12)]
+
+    detailed = [a for a in agents if a.get('gaps') or a.get('quick_wins')
+                or a.get('structural_changes')]
+    if detailed:
+        elems += section_head('Existing agents: gaps and fixes')
+        item = ps('gi', fontSize=8, leading=11, spaceAfter=2)
+        for a in detailed:
+            score, _ = agent_score(a)
+            head = esc(a.get('name', '?')) + ('' if score is None else f'  -  {score}%')
+            rows = [[Paragraph(head, TD_BOLD), '']]
+            for label, key in (('Gaps', 'gaps'), ('Quick fixes', 'quick_wins'),
+                               ('Needs a decision first', 'structural_changes')):
+                items = as_list(a.get(key))
+                for n, i in enumerate(items):
+                    rows.append([Paragraph(label if n == 0 else '', TH),
+                                 Paragraph(f'-&nbsp;{esc(i)}', item)])
+            t = Table(rows, colWidths=[CW * 0.19, CW * 0.81])
+            t.setStyle(TableStyle(GRID + [('SPAN', (0, 0), (-1, 0)),
+                                          ('BACKGROUND', (0, 0), (-1, 0), CARD_ALT),
+                                          ('BACKGROUND', (0, 1), (-1, -1), CARD_BG)]))
+            elems += [t, Spacer(1, 8)]
+        elems.append(Spacer(1, 4))
+
+    wins = as_list(data.get('quick_wins'))
+    if wins:
+        elems += section_head('Quick fixes across the fleet')
+        elems += bullets(wins, style=ps('qw', fontSize=8.5, leading=12, leftIndent=12,
+                                        spaceAfter=3), numbered=True)
+        elems.append(Spacer(1, 10))
+
+    skipped = as_list(data.get('not_agents'))
+    if skipped:
+        elems.append(Paragraph(esc('Scanned, neither automations nor agents: '
+                                   + ', '.join(skipped)), CAPTION))
+    return elems if len(elems) > 4 else []
+
+
+# ── load: the data file, plus the deterministic scan when given ───────────────
+SCAN_FIELDS = ('name', 'dir', 'paradigm', 'basis', 'autonomy_level', 'purpose', 'verdict',
+               'verdict_reason', 'confidence', 'effort', 'trinity_value', 'risks',
+               'questions', 'evidence', 'owner', 'source_note', 'also_found_in')
+
+
+def load_data(data_path, scan_path=None):
+    """Read the data JSON. With a scan file, every scanned automation is added to
+    `agents` unless the data file already describes it (same `dir` + `name`), and
+    `overrides` (keyed by name or dir) are applied on top of the scan's own fields."""
+    with open(data_path) as f:
+        data = json.load(f)
+    if not scan_path:
+        return data
+    with open(scan_path) as f:
+        scan = json.load(f)
+    data.setdefault('scan', scan.get('stats') or {})
+    agents = data.setdefault('agents', [])
+    have = {(str(a.get('dir')), str(a.get('name'))) for a in agents}
+    overrides = data.get('overrides') or {}
+    for e in scan.get('automations', []):
+        if (str(e.get('dir')), str(e.get('name'))) in have:
+            continue
+        row = {k: e[k] for k in SCAN_FIELDS if e.get(k) not in (None, '', [])}
+        for key in (e.get('dir'), e.get('name')):
+            if key in overrides and isinstance(overrides[key], dict):
+                row.update(overrides[key])
+        agents.append(row)
+    return data
+
+
+# ── assemble ──────────────────────────────────────────────────────────────────
 def build_story(data):
+    automations, agents = split_entries(data)
     story = []
-    story.extend(header_block(data))
-    story.extend(exec_summary(data))
-    story.extend(agent_inventory(data))
-    story.extend(fleet_diagram(data))
-    story.extend(fleet_recommendations(data))
-    story.extend(upgrade_paths_section(data))
-    story.extend(per_agent_details(data))
-    story.extend(migration_roadmap(data))
-    story.extend(quick_wins(data))
+    story += header_block(data, automations, agents)
+    story += tiles(automations, agents)
+    story += summary_page(data, automations, agents)
+    if automations:
+        story.append(CondPageBreak(9 * cm))      # start the table on a fresh page unless
+        story += decision_table(automations)     # the summary ran over and left room
+    story += next_steps(data, automations, agents)
+    story += agents_table(agents)
+    story += automation_details(automations)
+    story += appendix(data, automations, agents)
     return story
 
 
-def generate(data_path, output_path):
-    with open(data_path) as f:
-        data = json.load(f)
-
+def generate(data, output_path):
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-
-    doc = SimpleDocTemplate(
-        output_path,
-        pagesize=A4,
-        leftMargin=ML, rightMargin=MR,
-        topMargin=MT,  bottomMargin=MB + 6 * mm,
-        title='Agent Fleet Analysis',
-        author='ability.ai',
-    )
+    doc = SimpleDocTemplate(output_path, pagesize=A4, leftMargin=ML, rightMargin=MR,
+                            topMargin=MT, bottomMargin=MB + 6 * mm,
+                            title='Keep, Wrap or Rebuild - Agent Fleet Analysis',
+                            author='ability.ai')
     doc.build(build_story(data), onFirstPage=draw_page, onLaterPages=draw_page)
     print(f'PDF written: {output_path}')
 
 
-def write_markdown(data_path, md_path):
-    """Render the same data JSON as a markdown report — the agent-consumable
-    twin of the PDF. Intended to be handed to agents (or committed) as the
-    work order for executing the roadmap."""
-    with open(data_path) as f:
-        data = json.load(f)
+# ── markdown twin ─────────────────────────────────────────────────────────────
+def md_cell(text):
+    return str(text or '').replace('|', '\\|').replace('\n', ' ')
 
+
+def write_markdown(data, md_path):
+    """The same data as markdown: the work order an agent session executes."""
+    automations, agents = split_entries(data)
+    counts = verdict_counts(automations)
+    s = data.get('summary') or {}
     L = []
-    L.append('# Agent Fleet Analysis')
+    L.append('# Keep, Wrap or Rebuild — Agent Fleet Analysis')
     L.append('')
     L.append(f"Generated: {data.get('generated_at', '')}  ")
-    L.append(f"Scan path: `{data.get('scan_path', '')}`")
+    L.append(f"Scanned: `{data.get('scan_path', '')}`")
     L.append('')
-    L.append('> This markdown report is the machine-readable twin of the PDF. Every gap,')
-    L.append('> quick win, and roadmap item below is agent-executable — hand this file to')
-    L.append('> a Claude Code session (or the fleet hub) and it can apply the changes.')
-    L.append('')
-
-    L.append('## Executive Summary')
-    L.append('')
-    for line in data.get('executive_summary', []):
-        L.append(f'- {line}')
-    L.append('')
-
-    L.append('## Fleet Inventory')
-    L.append('')
-    L.append('| Agent | Paradigm | Role | Autonomy | Score | Status |')
-    L.append('|-------|----------|------|----------|-------|--------|')
-    for a in data.get('agents', []):
-        score, kind = agent_score(a)
-        L.append(f"| {a['name']} | {a.get('paradigm', 'claude-code')} | {a.get('role', '')} "
-                 f"| {a.get('autonomy_level', '')} | {score}% {kind} | {a.get('score_label', '')} |")
-    L.append('')
-
-    topo = data.get('fleet_topology', {})
-    L.append('## Fleet Topology')
-    L.append('')
-    if topo.get('ascii_diagram'):
-        L.append('```')
-        L.append(topo['ascii_diagram'])
-        L.append('```')
+    if automations:
+        L.append(f"**Keep {counts['keep']} · Wrap {counts['wrap']} · Rebuild {counts['rebuild']}**"
+                 + (f" · {len(agents)} existing agent(s)" if agents else ''))
         L.append('')
-    hub = topo.get('hub') or 'none designated'
-    brain = topo.get('knowledge_brain') or 'none — recommend adding one'
-    L.append(f'- **Hub:** {hub}')
-    L.append(f'- **Knowledge brain:** {brain}')
-    if topo.get('domain_managers'):
-        L.append(f"- **Domain managers:** {', '.join(topo['domain_managers'])}")
-    if topo.get('specialists'):
-        L.append(f"- **Specialists:** {', '.join(topo['specialists'])}")
-    L.append('')
-    for note in topo.get('notes', []):
-        L.append(f'> {note}')
-        L.append('>')
-    if topo.get('notes'):
-        L.pop()  # drop trailing '>'
-    L.append('')
+        for v in VERDICTS:
+            L.append(f'- **{v.capitalize()}** — {VERDICT_MEANING[v]}')
+        L.append('')
 
+    lines = as_list(s.get('headline')) + as_list(data.get('executive_summary'))
+    if lines:
+        L.append('## The short version')
+        L.append('')
+        L += [f'- {x}' for x in lines]
+        L.append('')
+    if s.get('top_actions'):
+        L.append('## Do these first')
+        L.append('')
+        L += [f'{i}. {x}' for i, x in enumerate(as_list(s['top_actions'])[:3], 1)]
+        L.append('')
+    if s.get('risks'):
+        L.append('## Risks to know about')
+        L.append('')
+        L += [f'- {x}' for x in as_list(s['risks'])]
+        L.append('')
+    if automations:
+        note = platform_note(data, counts)
+        if note:
+            L.append('## Where an agent platform helps, and where it does not')
+            L.append('')
+            L += [f'- {x}' for x in note]
+            L.append('')
+
+        L.append('## The decision, one row per automation')
+        L.append('')
+        L.append('| Automation | Type | Verdict | Confidence | Why | Effort |')
+        L.append('|---|---|---|---|---|---|')
+        for a in automations:
+            L.append(f"| {md_cell(a.get('name'))} | {md_cell(kind_label(a))} "
+                     f"| **{a['verdict'].lower()}** | {md_cell(a.get('confidence'))} "
+                     f"| {md_cell(a.get('verdict_reason'))} | {md_cell(a.get('effort'))} |")
+        L.append('')
+
+        ns = data.get('next_steps') or {}
+        L.append('## Work order')
+        L.append('')
+        L.append('`/agent-dev:agent-fleet-migrate` executes this: it leaves **keep** items '
+                 'untouched, builds a wrapper agent for **wrap** items and a new agent for '
+                 '**rebuild** items. Sources are never changed.')
+        L.append('')
+        for v in VERDICTS:
+            members = [a for a in automations if a['verdict'].lower() == v]
+            if not members:
+                continue
+            L.append(f'### {v.capitalize()} ({len(members)})')
+            L.append('')
+            L += [f'- {x}' for x in (as_list(ns.get(v)) or DEFAULT_NEXT[v])]
+            L.append('')
+            for a in members:
+                box = '- [x]' if v == 'keep' else '- [ ]'
+                step = a.get('next_step') or ('no action' if v == 'keep' else v)
+                L.append(f"{box} **{a.get('name')}** — {step}")
+            L.append('')
+
+        L.append('## Details per automation')
+        L.append('')
+        for a in automations:
+            L.append(f"### {a.get('name')} — {a['verdict'].lower()} "
+                     f"({a.get('confidence', 'unstated')} confidence)")
+            L.append('')
+            L.append(f"- **Type:** {kind_label(a)}")
+            L.append(f"- **Source:** `{a.get('dir', '')}`")
+            if a.get('purpose'):
+                L.append(f"- **What it does:** {a['purpose']}")
+            L.append(f"- **Why this verdict:** {a.get('verdict_reason', '')}")
+            if a.get('next_step'):
+                L.append(f"- **Next step:** {a['next_step']}")
+            if a.get('effort'):
+                L.append(f"- **Effort:** {a['effort']}")
+            if a.get('trinity_value'):
+                L.append(f"- **What a platform adds:** {a['trinity_value']}")
+            for label, key in (('What we saw', 'evidence'), ('Risks', 'risks'),
+                               ('Ask the owner', 'questions')):
+                items = as_list(a.get(key))
+                if items:
+                    L.append(f'- **{label}:**')
+                    L += [f'  - {x}' for x in items]
+            L.append('')
+
+    if agents:
+        L.append('## Existing agents')
+        L.append('')
+        L.append('Build quality (0–100) measures how the agent is put together. It is a '
+                 'different measure from the verdicts above and is never averaged with them.')
+        L.append('')
+        L.append('| Agent | Type | Role | Build quality | Status |')
+        L.append('|---|---|---|---|---|')
+        for a in agents:
+            score, kind = agent_score(a)
+            shown = '—' if score is None else f'{score}%' + (' readiness' if kind == 'readiness' else '')
+            L.append(f"| {md_cell(a.get('name'))} | {md_cell(kind_label(a))} | {md_cell(a.get('role'))} "
+                     f"| {shown} | {score_label(score)} |")
+        L.append('')
+        ns_agents = as_list((data.get('next_steps') or {}).get('agents'))
+        if ns_agents:
+            L += [f'- [ ] {x}' for x in ns_agents]
+            L.append('')
+        for a in agents:
+            score, _ = agent_score(a)
+            L.append(f"### {a.get('name')}" + ('' if score is None else f' — {score}%'))
+            L.append('')
+            L.append(f"- **Directory:** `{a.get('dir', '')}`")
+            if a.get('purpose'):
+                L.append(f"- **Purpose:** {a['purpose']}")
+            if a.get('autonomy_level'):
+                L.append(f"- **Autonomy:** {a['autonomy_level']}")
+            L.append('')
+            for label, key in (('Gaps', 'gaps'),
+                               ('Quick fixes (mechanical, no decision needed)', 'quick_wins'),
+                               ('Needs a decision first', 'structural_changes')):
+                items = as_list(a.get(key))
+                if items:
+                    L.append(f'**{label}**')
+                    L.append('')
+                    L += [f'- [ ] {x}' for x in items]
+                    L.append('')
+
+    L.append('## Appendix — for the technical team')
+    L.append('')
+    topo = data.get('fleet_topology') or {}
+    if topo:
+        L.append('### How the agents should be organised')
+        L.append('')
+        if topo.get('ascii_diagram'):
+            L += ['```', topo['ascii_diagram'].replace('\\n', '\n'), '```', '']
+        L.append(f"- **Coordinator:** {topo.get('hub') or 'none designated'}")
+        L.append(f"- **Shared knowledge agent:** {topo.get('knowledge_brain') or 'none'}")
+        if topo.get('domain_managers'):
+            L.append(f"- **Area leads:** {', '.join(topo['domain_managers'])}")
+        if topo.get('specialists'):
+            L.append(f"- **Specialists:** {', '.join(topo['specialists'])}")
+        L += [f'- {n}' for n in as_list(topo.get('notes'))]
+        L.append('')
     if data.get('upgrade_paths'):
-        L.append('## Making Your Agents Useful — Marketplace Upgrade Paths')
-        L.append('')
-        L.append('Each item maps a fleet need to an installable skill from the abilities')
-        L.append('plugin marketplace. Run the skill on the target agent to apply the upgrade.')
+        L.append('### Installable fixes')
         L.append('')
         for up in data['upgrade_paths']:
-            targets = ', '.join(up.get('targets', [])) or 'fleet-wide'
+            targets = ', '.join(as_list(up.get('targets'))) or 'the whole fleet'
             note = f" — {up['note']}" if up.get('note') else ''
             L.append(f"- [ ] **{up.get('need', '')}**: run `/{up.get('skill', '')}` on {targets}{note}")
         L.append('')
-
-    L.append('## Per-Agent Details')
-    L.append('')
-    for a in data.get('agents', []):
-        score, kind = agent_score(a)
-        L.append(f"### {a['name']} — {score}% {kind} ({a.get('score_label', '')})")
+    roadmap = data.get('roadmap') or {}
+    if roadmap and not data.get('next_steps'):
+        L.append('### Improvement roadmap')
         L.append('')
-        L.append(f"- **Directory:** `{a.get('dir', '')}`")
-        L.append(f"- **Paradigm:** {a.get('paradigm', 'claude-code')}")
-        L.append(f"- **Role:** {a.get('role', '')}")
-        L.append(f"- **Autonomy:** {a.get('autonomy_level', '')}")
-        L.append(f"- **Purpose:** {a.get('purpose', '')}")
+        for key in ('phase1', 'phase2', 'phase3', 'phase4'):
+            ph = roadmap.get(key)
+            if ph:
+                L.append(f"**{ph.get('title', key)}**")
+                L.append('')
+                L += [f'- [ ] {x}' for x in as_list(ph.get('items'))]
+                L.append('')
+    if data.get('quick_wins'):
+        L.append('### Quick fixes across the fleet')
         L.append('')
-        if a.get('gaps'):
-            L.append('**Gaps**')
-            L.append('')
-            for g in a['gaps']:
-                L.append(f'- [ ] {g}')
-            L.append('')
-        if a.get('quick_wins'):
-            L.append('**Quick wins (mechanical — an agent applies these in minutes)**')
-            L.append('')
-            for w in a['quick_wins']:
-                L.append(f'- [ ] {w}')
-            L.append('')
-        if a.get('structural_changes'):
-            L.append('**Structural changes (need an operator design decision first)**')
-            L.append('')
-            for c in a['structural_changes']:
-                L.append(f'- [ ] {c}')
-            L.append('')
-
-    L.append('## Improvement Roadmap')
-    L.append('')
-    L.append('All four phases are agent-executable. Run them as a sequence, not a calendar —')
-    L.append('a single working session can take a fleet through phases 1-3 and deploy in hours.')
-    L.append('')
-    roadmap = data.get('roadmap', {})
-    for key in ('phase1', 'phase2', 'phase3', 'phase4'):
-        ph = roadmap.get(key)
-        if not ph:
-            continue
-        L.append(f"### {ph.get('title', key)}")
+        L += [f'{i}. {w}' for i, w in enumerate(as_list(data['quick_wins']), 1)]
         L.append('')
-        for item in ph.get('items', []):
-            L.append(f'- [ ] {item}')
+    if data.get('not_agents'):
+        L.append('Scanned, neither automations nor agents: ' + ', '.join(as_list(data['not_agents'])))
         L.append('')
-
-    L.append('## Top Quick Wins (fleet-wide)')
-    L.append('')
-    for i, w in enumerate(data.get('quick_wins', []), 1):
-        L.append(f'{i}. {w}')
-    L.append('')
 
     Path(md_path).parent.mkdir(parents=True, exist_ok=True)
     Path(md_path).write_text('\n'.join(L) + '\n')
@@ -875,19 +1028,35 @@ def write_markdown(data_path, md_path):
 
 
 def main():
-    p = argparse.ArgumentParser(description='Generate Agent Fleet Analysis report (PDF + optional markdown)')
-    p.add_argument('--data',     required=True, help='JSON data file path')
-    p.add_argument('--output',   required=True, help='Output PDF path')
+    p = argparse.ArgumentParser(description='Generate the Agent Fleet Analysis report')
+    p.add_argument('--data', required=True, help='JSON data file path')
+    p.add_argument('--output', required=True, help='Output PDF path')
     p.add_argument('--markdown', help='Also write a markdown report to this path')
+    p.add_argument('--scan', help='scan_automations.py output to merge into the data')
+    p.add_argument('--json-out', help='Write the merged data JSON here (the work order '
+                                      'agent-fleet-migrate reads)')
     args = p.parse_args()
-
-    if not Path(args.data).exists():
-        print(f'ERROR: data file not found: {args.data}', file=sys.stderr)
+    for path in (args.data, args.scan):
+        if path and not Path(path).exists():
+            print(f'ERROR: file not found: {path}', file=sys.stderr)
+            sys.exit(1)
+    try:
+        data = load_data(args.data, args.scan)
+    except ValueError as e:
+        print(f'ERROR: data file is not valid JSON: {e}', file=sys.stderr)
         sys.exit(1)
-
-    generate(args.data, args.output)
+    bad = [a.get('name', '?') for a in data.get('agents', [])
+           if a.get('verdict') and str(a['verdict']).lower() not in VERDICTS]
+    if bad:
+        print(f"ERROR: verdict must be keep, wrap or rebuild: {', '.join(bad)}", file=sys.stderr)
+        sys.exit(1)
+    generate(data, args.output)
     if args.markdown:
-        write_markdown(args.data, args.markdown)
+        write_markdown(data, args.markdown)
+    if args.json_out:
+        Path(args.json_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json_out).write_text(json.dumps(data, indent=2))
+        print(f'Data written: {args.json_out}')
 
 
 if __name__ == '__main__':

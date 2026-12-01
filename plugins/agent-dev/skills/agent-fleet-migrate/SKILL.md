@@ -1,15 +1,16 @@
 ---
 name: agent-fleet-migrate
-description: Build a verified Claude Code fleet from an agent-fleet-analysis work order — non-destructive migration of mixed fleets (Claude Code, n8n exports, LangChain/CrewAI/AutoGen apps, freeform-coded loops). Sources are never mutated; each agent is copied or scaffolded into fleet-migrated/, its logic extracted per paradigm, every fix delegated to a named marketplace skill, every copy verified through the review gate, and the run ends with a before/after maturity report plus a gated deploy offer.
+description: Build the agents an agent-fleet-analysis work order calls for, and nothing else. Follows the keep / wrap / rebuild verdicts — keep items are left exactly where they are, wrap items get a wrapper agent that starts the unchanged workflow behind an approval step, rebuild items become full Claude Code agents with their logic extracted (n8n exports, LangChain/CrewAI/AutoGen apps, custom AI code, scripts, described Zapier/Make automations), and existing Claude Code agents are copied and fixed. Sources are never changed; everything lands in fleet-migrated/, every built agent passes the review gate, and the run ends with a per-verdict report plus a gated deploy offer.
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Skill, AskUserQuestion
 user-invocable: true
 argument-hint: "[report.md | report.json | fleet-path ...] [--target dir]"
 metadata:
-  version: "1.3"
+  version: "1.4"
   created: 2026-07-30
-  updated: 2026-11-15
+  updated: 2026-12-01
   author: Ability.ai
   changelog:
+    - "1.4: Follows the keep / wrap / rebuild verdicts of agent-fleet-analysis 3.0 instead of converting everything — keep items are listed and left in place, wrap items get a wrapper agent (one skill that calls the unchanged workflow behind an approval step), rebuild items are converted as before; automations known only from a description are built from the description and marked for checking against the real thing; reports from before 3.0 are re-analysed first; statuses gain `wrapped` and `left in place`"
     - "1.3: The read token's real place in the UI — Settings → MCP Keys → Personal GitHub Token for a person, Settings → Integrations for the instance PAT (there is no 'Settings → GitHub token' page)"
     - "1.2: Missing-knowledge-brain next-action points at /create-agent:custom — the kb-agent wizard was retired (create-agent 2.0.0, 2026-09-14)"
     - "1.1: Deploy gate is repository-first — each migrated agent gets a GitHub repo as its final migration step (gh repo create --source=. --push) so /trinity:onboard deploys by cloning it and deploy_system can name it as template: github:Org/repo; names the instance GitHub token (Settings → GitHub token, Contents: Read) as the read prerequisite, and requires repo-less agents to be recorded in the report with what the local-file fallback costs"
@@ -21,6 +22,15 @@ metadata:
 > ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `agent-fleet-migrate vX.Y — recent: <summary>`. Then proceed.
 
 Execute the work order that `/agent-dev:agent-fleet-analysis` produces. The analysis is the *diagnose* half; this skill is the *execute* half — the same relationship as `create-agent:review` → `create-agent:adjust`, one level up.
+
+**It builds only what the verdicts call for.** The analysis gives every automation one of three verdicts, and this skill does a different thing for each:
+
+| Verdict | What this skill does |
+|---------|----------------------|
+| `keep` | Nothing. The automation is listed in the manifest and the report as **left in place**, with the analysis' reason. It is not a skipped item and not a failure — it is the right outcome. |
+| `wrap` | Builds a small **wrapper agent**: the workflow stays unchanged in its own tool; the agent starts it, shows a person what is about to be sent or written, waits for a yes, and records the result. |
+| `rebuild` | Builds a full agent: the automation's logic is extracted into instructions, skills, credentials references and memory. |
+| *(Claude Code agent, scored not judged)* | **Uplift**: a copy of the agent with its gaps fixed. |
 
 **Three properties are non-negotiable:**
 
@@ -69,7 +79,8 @@ Parse the arguments per Usage. Whenever a markdown report is given or found, pre
 | No report found anywhere | Print: `No fleet-analysis report found. Run /agent-dev:agent-fleet-analysis <fleet-path> first, or pass the fleet path directly to this skill.` Stop. |
 | Report references source dirs that no longer exist | List them; migrate the ones that do exist; record the missing ones as `failed — source directory gone`. |
 | Report has zero agents | Print the analysis skill's own no-agents guidance and stop. |
-| Report predates schema v2.2 (no `paradigm` field) | Re-run `/agent-dev:agent-fleet-analysis` on the source paths — do not guess paradigms. |
+| Report predates analysis 3.0 (entries that are not Claude Code agents carry `migration_readiness` and no `verdict`) | Re-run `/agent-dev:agent-fleet-analysis` on the source paths — do not guess paradigms or verdicts, and do not treat a readiness score as a rebuild verdict. |
+| Every automation is a `keep` and there are no Claude Code agents to fix | Print the list with the reasons and: `Nothing to build — these are fine where they are.` Stop. |
 
 ## Step 2: Migration Manifest — the Plan Gate
 
@@ -81,20 +92,25 @@ Build the manifest from the work order and present it for **one approval before 
 Work order: <report path> (generated <date>, <fresh | STALE — details above>)
 Target:     <target dir>   Sources: never mutated
 
-| # | Agent | Paradigm | Score | Action | Target |
-|---|-------|----------|-------|--------|--------|
-| 1 | <name> | claude-code | 45% maturity | uplift (copy + fix gaps) | <target>/<name>/ |
-| 2 | <name> | n8n | 70% readiness | convert (scaffold + extract) | <target>/<name>/ |
-| 3 | <name> | freeform-coded | 20% readiness | skip — operator call | — |
+| # | Item | Type | From the analysis | Action | Target |
+|---|------|------|-------------------|--------|--------|
+| 1 | <name> | claude-code | 45% build quality | uplift (copy + fix gaps) | <target>/<name>/ |
+| 2 | <name> | n8n | rebuild · high confidence | rebuild (scaffold + extract) | <target>/<name>/ |
+| 3 | <name> | n8n | wrap · medium confidence | wrap (wrapper agent + approval) | <target>/<name>/ |
+| 4 | <name> | zapier (described) | rebuild · medium | rebuild from description | <target>/<name>/ |
+| 5 | <name> | n8n | keep · high confidence | leave in place | — |
 
-Hub designation: <name>  (from fleet_topology.hub)
+Coordinator: <name>  (from fleet_topology.hub, when present)
 Fleet wiring after per-agent work: <upgrade_paths entries, mechanical vs. handoff — see Step 5>
-Skipped: <list with reasons — low readiness, non-agent, operator exclusion>
+Left in place: <N keep items — reasons in the analysis>
+Skipped: <list with reasons — operator exclusion, low-confidence verdict the operator wants to check first>
 ```
 
-Actions are: **uplift** (`claude-code` — the copy is the migration; fixes close the gap list), **convert** (`n8n` / `framework` / `freeform-coded` — scaffold + extraction), **skip** (recorded with reason). Default: migrate everything the report inventoried as an agent; suggest skipping only agents the report scored under 40 readiness with no discoverable purpose.
+Actions are: **uplift** (`claude-code` — the copy is the migration; fixes close the gap list), **rebuild** (verdict `rebuild` — scaffold + extraction), **wrap** (verdict `wrap` — wrapper agent), **leave in place** (verdict `keep` — no write of any kind), **skip** (recorded with reason). The default follows the verdicts exactly. Point out every `low`-confidence wrap or rebuild and suggest the operator answers the analysis' questions for it first.
 
-If every agent ends up skipped, print what was skipped and why, plus the one action that would unblock the most agents (usually "state the purpose of X — its readiness score is limited by purpose discoverability"). Stop — an empty manifest is not a run.
+The operator may change an action at the gate — including building an agent for a keep item. Do it, and record it in the report as an operator override with the analysis' original reason beside it; never do it unasked.
+
+If nothing is left to build after the gate, print what was left in place or skipped and why. Stop — an empty manifest is not a run.
 
 The **deploy offer is a second, separate gate** (Step 8). Approving the manifest never implies deployment.
 
@@ -131,9 +147,15 @@ git -C "$DEST" add -A && git -C "$DEST" commit -qm "pre-migration copy of $SRC"
 
 Real `.env` / `.mcp.json` files are deliberately left behind — the migrated copy documents credentials via `.env.example` only; the user re-supplies real values when running the copy.
 
-**`n8n` / `framework` / `freeform-coded` (convert):** copy the source material to `<target>/_sources/<name>/` (same exclusions; reference only, never git-inited) — the extraction in 4b reads from this copy, not from the original. Then scaffold the target agent: **Invoke `/create-agent:custom`** for `<target>/<name>/` with the purpose extracted by the analysis (the report's `purpose` field) as the agent's stated purpose. Port the 4b extraction results into the scaffold.
+**`rebuild` (any paradigm that is not Claude Code):** copy the source material to `<target>/_sources/<name>/` (same exclusions; reference only, never git-inited) — the extraction in 4b reads from this copy, not from the original. For a one-file export holding many workflows, copy the file once and extract only the named workflow. Then scaffold the target agent: **Invoke `/create-agent:custom`** for `<target>/<name>/` with the purpose from the analysis (the report's `purpose` field) as the agent's stated purpose. Port the 4b extraction results into the scaffold.
 
-### 4b: Per-paradigm logic extraction (convert actions only)
+**`wrap`:** copy the source to `<target>/_sources/<name>/` the same way, for reference. **Invoke `/create-agent:custom`** for `<target>/<name>/` with this purpose: *runs the "<workflow name>" workflow on request or on schedule, shows a person what it is about to send or write, waits for approval, and records what happened.* The workflow's own logic is **not** ported — it keeps running in its own tool. 4b extracts only the calling contract.
+
+**Described automations (`basis: description`):** there is no source to copy. Save the analysis entry as `<target>/_sources/<name>/description.json` and build from it. Everything built this way is marked in the coverage matrix `from description — check against the real automation`.
+
+**`keep`:** nothing is copied, scaffolded or written.
+
+### 4b: Per-paradigm logic extraction (rebuild and wrap actions)
 
 The one piece of new IP this skill owns. Extraction turns source artifacts into four kinds of ported material: **identity** (→ CLAUDE.md), **skill candidates** (→ `/agent-dev:create-playbook`, one per capability), **credential references** (→ `.env.example` entries, names + placeholders only, never values), and a **memory-kind recommendation** (→ `/agent-dev:add-memory`, using the analysis skill's four kinds vocabulary: file awareness / knowledge graph / structured state / multi-session tracking).
 
@@ -158,6 +180,26 @@ The one piece of new IP this skill owns. Extraction turns source artifacts into 
 - *Skill candidates:* discrete functions or CLI subcommands the loop dispatches to → one each.
 - *Credentials:* env-var reads → `.env.example`.
 - *State:* state files, JSON ledgers, SQLite schemas → the matching memory kind.
+
+**`script`** — read the script and what schedules it:
+
+- *Identity:* the header comment, README and function names → CLAUDE.md. A script with a rebuild verdict has one because of what it decides, so state those decisions in words.
+- *Skill candidates:* one per job the script does; the fixed mechanical parts stay as code the skill runs, the judgment parts become instructions.
+- *Triggers:* the crontab line / timer / scheduled workflow → a `schedules:` recommendation.
+- *Credentials:* env-var reads and config files → `.env.example`.
+
+**Described (`zapier`, `make`, any `basis: description`)** — the description is all there is:
+
+- *Identity:* the entry's `purpose` / notes → CLAUDE.md.
+- *Skill candidates:* one skill for the whole automation, its steps written from `trigger`, `apps` and the notes; ask nothing, invent nothing — every step the description does not state is an explicit omission.
+- *Credentials:* one `.env.example` entry per app named.
+
+**Wrap contract (wrap actions, any paradigm)** — extract only how to call the workflow and what must be approved:
+
+- *How to start it:* a Webhook trigger's path → a `<NAME>_WEBHOOK_URL` entry in `.env.example` and the input shape it expects. If the workflow has no webhook trigger, record the named prerequisite `"<workflow>" has no webhook trigger — its owner adds one in the workflow tool` in the coverage matrix and the report; never edit the source to add it.
+- *What needs a yes:* every costly write the analysis listed in `evidence` / `risks` (email, CRM, payments, public posts, SMS) → the approval step's wording: what will be sent or changed, to whom, how many.
+- *What to read back:* the workflow's response or the record it writes → what the agent reports and logs after the run.
+- *One skill:* `/run-<workflow>` — gather the inputs, show the person what is about to happen, wait for approval, call the webhook, read the result, record it. Locally the agent asks in the chat. On Trinity, note in the skill and the report that the skill should be marked "requires approval" in the agent's Skills tab so the platform holds the run until the named role approves.
 
 **Named validation errors:** when a source artifact resists extraction, record an error naming the artifact and the reason — e.g. `n8n node "HTTP Request 3" (workflow "enricher") has no discoverable purpose — needs operator input` — in the analysis skill's error-table style. The capability goes into the coverage matrix as an **explicit omission**; the agent's migration continues with what did extract.
 
@@ -192,12 +234,14 @@ Work through the copy's items from the work order — its gap list, quick wins, 
 
 | Status | Meaning |
 |--------|---------|
-| `migrated` | Review gate passed AND re-scored maturity ≥ 60 (Functional). Copies also reaching ≥ 80 carry the Well-designed label. |
+| `migrated` | Uplift or rebuild: review gate passed AND re-scored build quality ≥ 60 (Functional). Copies also reaching ≥ 80 carry the Well-designed label. |
+| `wrapped` | Wrap: the wrapper agent passed the review gate and re-scored ≥ 60, and its one skill names the approval step. A missing webhook trigger is listed as a prerequisite, not a failure. |
+| `left in place` | Keep verdict — nothing was written. The analysis' reason is shown. |
 | `incomplete` | Gate not met after 3 rounds, or re-score < 60 — remaining findings named. |
 | `failed` | Copy/scaffold/extraction failed — reason named (e.g. source gone, extraction needs operator input on the load-bearing artifact). |
 | `skipped` | Operator call at the plan gate — reason recorded. |
 
-The ≥ 60 bar is deliberate: thin source material (readiness < 40) often cannot honestly reach Well-designed in one pass, and looping until it fakes 80 would violate the honesty property. The report shows every score; raising the copy from Functional to Well-designed is a listed next action, not a silent loop.
+The ≥ 60 bar is deliberate: thin source material (a low-confidence verdict, a described automation) often cannot honestly reach Well-designed in one pass, and looping until it fakes 80 would violate the honesty property. The report shows every score; raising the copy from Functional to Well-designed is a listed next action, not a silent loop.
 
 ## Step 5: Fleet-Level Wiring
 
@@ -210,7 +254,7 @@ Entries that require an interactive interview (e.g. `create-agent:custom` for a 
 
 ## Step 6: Re-Score
 
-**Invoke `/agent-dev:agent-fleet-analysis`** on the target workspace (exclude `_sources/`; a `--target` that is inside the current directory is fine — the analysis writes its report outside the scanned tree). Read the fresh JSON: its `maturity_score` per agent is the **after** number; the original work order holds the **before** (maturity or readiness). No scoring logic lives in this file — the delta comes from two runs of the same scorer.
+**Invoke `/agent-dev:agent-fleet-analysis`** on the target workspace (exclude `_sources/`; a `--target` that is inside the current directory is fine — the analysis writes its report outside the scanned tree). Read the fresh JSON: its `maturity_score` per built agent is the **after** number; the original work order holds the **before** (a build-quality score for Claude Code agents, a verdict for everything else). No scoring logic lives in this file — the delta comes from two runs of the same scorer.
 
 ## Step 7: Before/After Report + Non-Destructive Proof
 
@@ -233,13 +277,22 @@ Sources verified untouched: <yes / VIOLATION — files listed>
 
 ## Before / after
 
-| Agent | Paradigm | Before | After | Status |
-|-------|----------|--------|-------|--------|
-| <name> | claude-code | 45% maturity | 85% maturity | migrated (Well-designed) |
-| <name> | n8n | 70% readiness | 65% maturity | migrated |
-| <name> | freeform-coded | 20% readiness | — | failed: <named reason> |
+| Item | Type | Before | After | Status |
+|------|------|--------|-------|--------|
+| <name> | claude-code | 45% build quality | 85% build quality | migrated (Well-designed) |
+| <name> | n8n | rebuild verdict | agent, 65% build quality | migrated |
+| <name> | n8n | wrap verdict | wrapper agent, 70% | wrapped — prerequisite: webhook trigger |
+| <name> | zapier (described) | rebuild verdict | agent, 60% | migrated — from description, check against the real Zap |
+| <name> | n8n | keep verdict | unchanged | left in place |
+| <name> | freeform-coded | rebuild verdict | — | failed: <named reason> |
 
-Fleet average: <before>% → <after>%
+Built: <N agents> · Wrapped: <N> · Left in place: <N> · Failed or incomplete: <N>
+
+## Left in place — and why
+<one line per keep item: the analysis' reason, and anything it said to watch>
+
+## Before the wrapped agents can run
+<per wrapped agent: the prerequisite its owner does in the workflow tool, and the approval the skill asks for>
 
 ## Capability coverage (converted agents)
 <per-agent matrix from 4b — ported rows + every omission>
@@ -259,7 +312,7 @@ Print the report path and the before/after table inline.
 
 Deployment never runs inside the migration loop. Offer, don't do:
 
-- **Trinity MCP available:** offer `/trinity:onboard` per migrated agent, or `mcp__trinity__deploy_system` for the whole fleet. Only on explicit approval, and only for agents with status `migrated`.
+- **Trinity MCP available:** offer `/trinity:onboard` per built agent, or `mcp__trinity__deploy_system` for the whole fleet. Only on explicit approval, and only for agents with status `migrated` or `wrapped`. Items left in place are never part of a deploy offer — they do not run on Trinity and do not need to.
 - **No Trinity connection:** print the local handoff instead — each migrated copy is a complete local agent: `cd <target>/<name> && claude`, credentials via its `.env.example`. Trinity is the upgrade, never the gate.
 
 **Give each migrated agent a repo first.** Trinity deploys agents by **cloning their GitHub repository**, and a fleet manifest can only name `template: github:Org/repo` — so the last migration step for each agent is a repo, not a directory:
