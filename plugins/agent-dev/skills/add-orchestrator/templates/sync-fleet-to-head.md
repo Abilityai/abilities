@@ -8,10 +8,11 @@ allowed-tools: Read, Grep, Skill, AskUserQuestion, mcp__trinity__list_agents, mc
 effort: high
 user-invocable: true
 metadata:
-  version: "1.10"
+  version: "1.11"
   created: 2026-07-01
   author: orchestrator
   changelog:
+    - "1.11: Platform-truth sync (Trinity dev fa82382f0, after v1.0.5; worded to hold on v1.0.5 too) — on an agent rebuilt onto the base image of the first release after 1.0.5, `clean` sets uncommitted edits aside and puts them back itself, and where the local edit and the update changed the same lines it keeps the local file and still answers success: a non-empty `kept_local_files` is a conflict (the update for those files did not land), never a clean pull; a new 409 names files created locally that the update would overwrite (ent#1414). The `unstaged changes` refusal stays for older images"
     - "1.10: Platform-truth sync (Trinity dev 7820af28, 1.0.5-rc2; worded to hold on v1.0.0 too) — a tag-pinned agent refuses every pull with 400 and is listed as pinned, never forced (trinity#4470); an identical repeat replays only within the same turn"
     - "1.9: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — under an agent key (the scheduled headless run) owning or sharing an agent grants nothing: `get_git_*` / `git_pull` reach only self and agents behind a permission edge from this one (MCP access gate + backend reach, ent#629), and `list_agents` returns only that reach (trinity#3810). A narrative agent missing from `list_agents` is reported as \"out of reach (no edge)\", not \"declared but not running\"; a missing edge is named as a structural denial cause beside the access-loss pattern. A person's key keeps the owner/sharee rule"
     - "1.8: Platform-truth refresh (Trinity dev ed5904906, 1.0.0-aws.2) — git_pull 409 agent_busy (the agent's own sync cycle holds the repo lock, likelier since the ent#703 pull loop) is a retry-later, not a conflict; get_execution_result takes agent_name + execution_id; the queued_timeout reason follows the delegation contract"
@@ -142,8 +143,10 @@ State plainly: pulls are non-destructive (never force-reset, never push); ahead 
 For each agent to pull, walk this ladder — stop at the first success:
 
 1. `git_pull(strategy: "clean")`.
-   - Success → done for this agent.
-   - **409 "cannot pull with rebase: You have unstaged changes"** → `clean` rebases and refuses on a dirty tree. This is expected; escalate to step 2. Nothing was changed.
+   - Success with no `kept_local_files`, or an empty one → done for this agent.
+   - **Success with a non-empty `kept_local_files`** (an agent on the base image of the first release after Trinity 1.0.5) → not a clean pull. `clean` set the uncommitted edits aside, pulled and put them back, and for each listed file the local edit and the update changed the same lines, so the **local version was kept and the update's version did not land** (it is in `origin/<branch>`). Record the paths and go to Step 6 with them; never count this agent as at HEAD for those files.
+   - **409 "cannot pull with rebase: You have unstaged changes"** (an agent on a base image up to Trinity 1.0.5) → there `clean` is a plain rebase and refuses on a dirty tree. This is expected; escalate to step 2. Nothing was changed.
+   - **409 "The update would overwrite files you created: …"** → a file created locally and never committed has the same path as one the update adds. Nothing was changed, and `stash_reapply` meets the same collision. Go to Step 6 with the named paths (move or rename is a person's call unless the file is trivial).
    - **409 `agent_busy` ("Repository busy: auto-sync or git maintenance in progress")** → the agent's own sync cycle holds the repo lock — not a conflict. Retry once later in the run; still busy → list the agent as skipped-busy.
    - **400 "This agent is pinned to a tag or commit (detached HEAD) … Nothing was changed"** → the agent was created from `github:owner/repo@<tag>` (Trinity 1.0.5+) and is never pulled — expected, not a failure. List it as pinned; moving it means re-creating it at the new tag. Never `force_reset`.
    - **409 "Pulling is not possible because you have unmerged files"** → pre-existing conflict state in the working tree (UU/AA/DD entries from a prior failed merge or stash pop). `stash_reapply` will also fail here (`git stash` refuses with unmerged files). Skip step 2 and go directly to Step 6. Call `get_git_status` first to identify the conflicted paths.
@@ -206,7 +209,9 @@ Re-call `get_git_sync_state` for each acted agent. **Note:** the sync-state row 
 |---|---|
 | `fleet/system-map.yaml` missing or stale | Invoke `/discover-agents` to (re)build it, then re-read. |
 | `get_git_*` permission denied for an agent | Insufficient key scope for this run — keep the agent in scope, record the verbatim error, classify covered-by-tier / covered-by-nobody, continue. Never add it to a skip list; attempt it again next run so restored access self-heals. |
-| `clean` returns 409 "unstaged changes" | Expected on a dirty tree (clean = rebase). Escalate to `stash_reapply`. |
+| `clean` returns 409 "unstaged changes" | Expected on a dirty tree for an agent on a base image up to Trinity 1.0.5 (there clean = rebase). Escalate to `stash_reapply`. |
+| `clean` succeeds with a non-empty `kept_local_files` | Newer base images: the local version of those files was kept and the update's did not land. Treat as a conflict — Step 6 with those paths; report the agent as needs-attention, not at HEAD. |
+| `clean` returns 409 "would overwrite files you created" | A locally created file collides with an incoming one; nothing changed. Step 6 with the named paths; never `force_reset`. |
 | `clean` returns 409 "unmerged files" | Pre-existing conflict state — `stash_reapply` also fails. Go directly to Step 6: call `get_git_status` to identify conflicted paths; non-trivial files → flag for human, do not auto-resolve. |
 | `git_pull` returns 400 "pinned to a tag or commit" | Expected for an agent created at `@<tag>` — every pull strategy is refused and nothing changed. List it as pinned; re-create it at the new tag to move it. Never `force_reset`. |
 | `git_pull` returns 409 `agent_busy` (repository busy) | The agent's own sync cycle holds the repo lock — not a conflict; retry once later in the run, else list as skipped-busy. |
@@ -219,7 +224,7 @@ Re-call `get_git_sync_state` for each acted agent. **Note:** the sync-state row 
 
 ## Operational Notes (hard-won)
 
-- **`clean` == `git pull --rebase`.** It refuses on a dirty working tree; that refusal is safe (nothing changed) and is the trigger to escalate, not an error to surface as failure.
+- **`clean` depends on the agent's base image.** Up to Trinity 1.0.5 it is `git pull --rebase`: it refuses on a dirty working tree, and that refusal is safe (nothing changed) and is the trigger to escalate, not an error to surface as failure. On the base image of the first release after 1.0.5 it keeps uncommitted edits itself and answers success even when it kept a local file over the update — so read `kept_local_files` on every success.
 - **`stash_reapply` can "succeed" and still not apply your changes.** Always check the message for the reapply warning.
 - **The self-reference:** if this orchestrator is itself deployed on Trinity (often under a different name than this local repo), pulling that entry acts on the **deployed twin**, not this local repo. Resolving its conflicts via `chat_with_agent` is the orchestrator operating on itself — that's expected and fine.
 - **Scheduling:** because of the approval gate this can't run fully unattended (it would hang). If you want a cadence, schedule a **survey-only** variant that just reports drift (Steps 1-3), and run the pulls interactively.
