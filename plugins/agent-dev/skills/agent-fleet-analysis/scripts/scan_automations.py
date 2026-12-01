@@ -35,6 +35,7 @@ PRUNE_DIRS = {
     'node_modules', '.git', '.venv', 'venv', 'env', '__pycache__', 'site-packages',
     'dist', 'build', '.next', '.cache', 'postgres-data', 'pgdata', '.idea',
     '.vscode', '.cursor', 'vendor', 'target', '.terraform', 'coverage',
+    '_sources', 'pending-skills', '_rescore',
 }
 MAX_BYTES = 25 * 1024 * 1024
 HIGH_VOLUME_RUNS_PER_DAY = 96          # every 15 minutes or more often

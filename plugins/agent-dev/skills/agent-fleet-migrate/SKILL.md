@@ -5,11 +5,12 @@ allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Skill, AskUserQuestion
 user-invocable: true
 argument-hint: "[report.md | report.json | fleet-path ...] [--target dir]"
 metadata:
-  version: "1.4"
+  version: "1.5"
   created: 2026-07-30
   updated: 2026-12-01
   author: Ability.ai
   changelog:
+    - "1.5: Fixes from the first dry run — a wrap approval states what it can honestly show (a workflow that drafts and sends in one run is approved to start, and splitting the send is a listed prerequisite); a source may be a single file; target folders get a slug rule; one approval per run (chat locally, the platform gate on Trinity); the wrapper's domain skill is written once, by create-playbook; composed skills' own GitHub and deploy steps are declined inside the loop; new status `blocked` when skill files cannot be written, with where they were staged; the repo command no longer stops on an already-committed agent; webhook prerequisites name response mode, activation and authentication"
     - "1.4: Follows the keep / wrap / rebuild verdicts of agent-fleet-analysis 3.0 instead of converting everything — keep items are listed and left in place, wrap items get a wrapper agent (one skill that calls the unchanged workflow behind an approval step), rebuild items are converted as before; automations known only from a description are built from the description and marked for checking against the real thing; reports from before 3.0 are re-analysed first; statuses gain `wrapped` and `left in place`"
     - "1.3: The read token's real place in the UI — Settings → MCP Keys → Personal GitHub Token for a person, Settings → Integrations for the instance PAT (there is no 'Settings → GitHub token' page)"
     - "1.2: Missing-knowledge-brain next-action points at /create-agent:custom — the kb-agent wizard was retired (create-agent 2.0.0, 2026-09-14)"
@@ -19,7 +20,7 @@ metadata:
 
 # Agent Fleet Migrate
 
-> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `agent-fleet-migrate vX.Y — recent: <summary>`. Then proceed.
+> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` in this file's frontmatter (read the file if it is not in view) — e.g. `agent-fleet-migrate vX.Y — recent: <summary>`. Then proceed.
 
 Execute the work order that `/agent-dev:agent-fleet-analysis` produces. The analysis is the *diagnose* half; this skill is the *execute* half — the same relationship as `create-agent:review` → `create-agent:adjust`, one level up.
 
@@ -131,6 +132,10 @@ Process manifest agents sequentially. **One agent's failure never aborts the fle
 
 ### 4a: Copy or scaffold — the non-destructive workspace
 
+**Target folder names.** `<name>` in every target path is a slug of the item's name: lowercase, letters, digits and hyphens only, bracketed tags and tool words dropped, at most 40 characters (`[CLIENT] [SALES] ai_powered_sales_outreach` → `sales-outreach`). Show the slug beside the original name in the manifest; on a clash add a number.
+
+**A source may be a single file.** The work order's `dir` is a folder for agents and code, and a file for an n8n workflow (`…/workflow.json`). Copy what it names — a file with `cp`, a folder with `rsync` — and apply the staleness check (Step 1) and the untouched proof (Step 7) to that file or folder.
+
 **`claude-code` (uplift):** copy the source into the target, excluding volatile and secret-bearing paths, then initialize git so every later change is diffable:
 
 ```bash
@@ -197,9 +202,11 @@ The one piece of new IP this skill owns. Extraction turns source artifacts into 
 **Wrap contract (wrap actions, any paradigm)** — extract only how to call the workflow and what must be approved:
 
 - *How to start it:* a Webhook trigger's path → a `<NAME>_WEBHOOK_URL` entry in `.env.example` and the input shape it expects. If the workflow has no webhook trigger, record the named prerequisite `"<workflow>" has no webhook trigger — its owner adds one in the workflow tool` in the coverage matrix and the report; never edit the source to add it.
+- *What the person can be shown:* read the workflow's order of steps. If it produces a draft and then sends or writes in the same run, **nothing can be previewed** — say so in the skill and the report. The approval then covers starting the run, and shows what is known beforehand: which workflow, which inputs, who receives the result and roughly how many. Add the prerequisite `split "<workflow>" so the draft comes back before the send` for its owner; until then the approval is a start gate, never described as a preview.
 - *What needs a yes:* every costly write the analysis listed in `evidence` / `risks` (email, CRM, payments, public posts, SMS) → the approval step's wording: what will be sent or changed, to whom, how many.
 - *What to read back:* the workflow's response or the record it writes → what the agent reports and logs after the run.
-- *One skill:* `/run-<workflow>` — gather the inputs, show the person what is about to happen, wait for approval, call the webhook, read the result, record it. Locally the agent asks in the chat. On Trinity, note in the skill and the report that the skill should be marked "requires approval" in the agent's Skills tab so the platform holds the run until the named role approves.
+- *One skill:* `/run-<workflow>` — gather the inputs, show the person what is about to happen, wait for approval, call the webhook, read the result, record it. Locally the agent asks in the chat. On Trinity, mark the skill "requires approval" in the agent's Skills tab; the platform then holds the run until the named role approves, and that **replaces** the chat question — one approval per run, never two. A scheduled or unattended run without that gate does not call the workflow: it stops and reports that it is waiting for a person.
+- *Webhook prerequisite, in full:* the trigger must be added, set to answer when the workflow finishes (so there is a result to read), the workflow activated, and the webhook protected with a header secret — list all four for the owner.
 
 **Named validation errors:** when a source artifact resists extraction, record an error naming the artifact and the reason — e.g. `n8n node "HTTP Request 3" (workflow "enricher") has no discoverable purpose — needs operator input` — in the analysis skill's error-table style. The capability goes into the coverage matrix as an **explicit omission**; the agent's migration continues with what did extract.
 
@@ -220,7 +227,9 @@ Every source capability maps to a named target skill or a listed omission — se
 Work through the copy's items from the work order — its gap list, quick wins, and the `upgrade_paths` entries targeting this agent:
 
 - Structure and content gaps → **Invoke `/create-agent:adjust`** on the copy (it runs the review first and applies findings — do not pre-empt it with manual fixes it would make anyway).
-- Each extracted skill candidate (4b) → **Invoke `/agent-dev:create-playbook`** in the copy.
+- Each extracted skill candidate (4b) → **Invoke `/agent-dev:create-playbook`** in the copy. This is the one place domain skills are written: when `/create-agent:custom` offers to generate starter skills during the scaffold in 4a, decline — otherwise the same capability is written twice. The upkeep skills the scaffold always adds (onboarding, dashboard and the like) are fine and are not counted as the agent's capabilities.
+- Composed skills bring steps of their own — a GitHub repository, a deploy, a Trinity ask. Inside this loop decline all of them: repositories and deploys belong to Step 8, behind its gate.
+- If a skill file cannot be written (the session refuses writes under `.claude/`), do not route around the refusal with a shell command. Stage the files in `<target>/<name>/pending-skills/`, give the agent the status `blocked`, and put the two commands that install them in the report.
 - `upgrade_paths` entries naming this agent → invoke the named skill (`/agent-dev:add-memory` with the recommended kind, etc.).
 
 ### 4d: Verify — the review gate and re-score
@@ -236,6 +245,7 @@ Work through the copy's items from the work order — its gap list, quick wins, 
 |--------|---------|
 | `migrated` | Uplift or rebuild: review gate passed AND re-scored build quality ≥ 60 (Functional). Copies also reaching ≥ 80 carry the Well-designed label. |
 | `wrapped` | Wrap: the wrapper agent passed the review gate and re-scored ≥ 60, and its one skill names the approval step. A missing webhook trigger is listed as a prerequisite, not a failure. |
+| `blocked` | The agent is built but its skill files could not be written into `.claude/skills/`; they are staged in `pending-skills/` with the install commands in the report. Not a quality failure — a permission the operator grants. |
 | `left in place` | Keep verdict — nothing was written. The analysis' reason is shown. |
 | `incomplete` | Gate not met after 3 rounds, or re-score < 60 — remaining findings named. |
 | `failed` | Copy/scaffold/extraction failed — reason named (e.g. source gone, extraction needs operator input on the load-bearing artifact). |
@@ -254,7 +264,7 @@ Entries that require an interactive interview (e.g. `create-agent:custom` for a 
 
 ## Step 6: Re-Score
 
-**Invoke `/agent-dev:agent-fleet-analysis`** on the target workspace (exclude `_sources/`; a `--target` that is inside the current directory is fine — the analysis writes its report outside the scanned tree). Read the fresh JSON: its `maturity_score` per built agent is the **after** number; the original work order holds the **before** (a build-quality score for Claude Code agents, a verdict for everything else). No scoring logic lives in this file — the delta comes from two runs of the same scorer.
+**Invoke `/agent-dev:agent-fleet-analysis`** on the target workspace (its scanner skips `_sources/` and `pending-skills/` by itself; tell it to write its report into `<target>/_rescore/`, which it also skips). Read the fresh JSON: its `maturity_score` per built agent is the **after** number; the original work order holds the **before** (a build-quality score for Claude Code agents, a verdict for everything else). No scoring logic lives in this file — the delta comes from two runs of the same scorer.
 
 ## Step 7: Before/After Report + Non-Destructive Proof
 
@@ -318,7 +328,8 @@ Deployment never runs inside the migration loop. Offer, don't do:
 **Give each migrated agent a repo first.** Trinity deploys agents by **cloning their GitHub repository**, and a fleet manifest can only name `template: github:Org/repo` — so the last migration step for each agent is a repo, not a directory:
 
 ```bash
-cd <target>/<name> && git init -q && git add -A && git commit -qm "Migrated agent" \
+cd <target>/<name> && git init -q && git add -A \
+  && { git diff --cached --quiet || git commit -qm "Migrated agent"; } \
   && gh repo create <name> --private --source=. --push
 ```
 

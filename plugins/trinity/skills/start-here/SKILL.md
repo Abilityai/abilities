@@ -6,10 +6,11 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Write, Bash, AskUserQuestion, Skill, mcp__trinity__list_agents, mcp__trinity__get_fleet_health, mcp__trinity__ask_trinity, mcp__trinity__chat_with_agent, mcp__trinity__get_execution_result
 metadata:
-  version: "1.8"
+  version: "1.9"
   created: 2026-08-06
   author: Ability.ai
   changelog:
+    - "1.9: The bring-your-agents door describes agent-fleet-analysis 3.0 as it is now — a keep / wrap / rebuild audit of automations and agents, not a maturity report"
     - "1.8: The personal GitHub token path is Settings → MCP Keys → Personal GitHub Token; `ask_trinity` can be switched off by the operator from Trinity 1.0.5 (`DO_NOT_TRACK` / `ASK_TRINITY_ENABLED=false`) — the smoke test marks it SKIP, not FAIL, and falls back to the public docs channel"
     - "1.7: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — the no-instance branch names all four install routes (DigitalOcean guided installer, Marketplace images on DigitalOcean / AWS / Vultr, an existing server, local Docker); \"What is Trinity\" no longer says Claude Code only — runtimes are Claude Code, Codex and Gemini CLI"
     - "1.6: Trinity dev ed5904906 — the queued_timeout note calls get_execution_result with both agent_name and execution_id and gives the platform's current reason not to re-send (an identical repeat is answered with the original; a reworded one can run twice)"
@@ -120,7 +121,7 @@ Use AskUserQuestion — **Question:** "Where are you right now?" — **Header:**
 
 - **Just looking** → give the extended tour: walk one concrete day-in-the-life (an agent that wakes on a schedule, reads its inbox channel, does its job, reports to a dashboard). If an MCP connection already exists, make it live: `mcp__trinity__list_agents` + `mcp__trinity__get_fleet_health` and narrate what's actually running. Then re-offer the other three doors. Record `door: "tour"`.
 - **Build my first agent** → the create-agent wizards own this. If the plugin isn't installed, have them run `/plugin install create-agent@abilityai` first, then `/create-agent:create`. Tell them plainly: *the agent will work locally first — Trinity is the upgrade, not the gate.* Record `door: "build"` and `agent_dir` once created; when the wizard finishes, resume here → Stage 2.
-- **I already have agents** → `/plugin install agent-dev@abilityai`, then `/agent-dev:agent-fleet-analysis` pointed at their agents' parent directory — a read-only maturity report they get value from before deploying anything. Record `door: "bring"`; when they're ready to host the fleet → Stage 2.
+- **I already have agents** → `/plugin install agent-dev@abilityai`, then `/agent-dev:agent-fleet-analysis` pointed at the folder holding their agents and automations (n8n exports, scripts, agent code; `--inventory` for a list of Zapier or Make automations) — a read-only keep / wrap / rebuild audit they get value from before deploying anything, including being told which automations to leave alone. Record `door: "bring"`; when they're ready to host the fleet → Stage 2.
 - **Set up my instance** → record `door: "install"`, go straight to Stage 2.
 
 ## STAGE 2: Get an instance

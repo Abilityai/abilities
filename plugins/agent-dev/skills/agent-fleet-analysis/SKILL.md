@@ -5,11 +5,12 @@ allowed-tools: Read, Bash, Write, Glob, Grep, mcp__trinity__share_file
 user-invocable: true
 argument-hint: "[path ...] [--inventory zaps.csv]"
 metadata:
-  version: "3.0"
+  version: "3.1"
   created: 2026-07-30
   updated: 2026-12-01
   author: Ability.ai
   changelog:
+    - "3.1: Fixes from the first migrate dry run — a top-level `memory/` folder counts as memory (the create-agent scaffold writes it there), an agent with no skill of its own cannot score above 59, the scanner skips `_sources/`, `pending-skills/` and `_rescore/` so a migrated workspace can be re-scored cleanly, and the version banner says to read the file's frontmatter"
     - "3.0: Keep / wrap / rebuild — every automation that is not already a Claude Code agent gets a verdict with a reason, evidence and a confidence instead of a Migration Readiness score, and keep means leave it alone; new scripts/scan_automations.py reads every n8n workflow the same way each time (no 50-file cap, one-file multi-workflow exports split, duplicate copies skipped) and takes a described inventory (CSV/JSON/YAML) for Zapier, Make and anything else without an export; plain scripts are a paradigm; the report is rebuilt for an operations lead (one-page summary with the three counts, decision table, engineering detail in an appendix), the two scores are never averaged, no time-to-finish claims, and the PDF no longer drops text containing angle brackets, cuts sentences or prints empty boxes"
     - "2.5: .claude/settings.json leaves the required-ignore audit list — Trinity no longer ignores it (ent#708: it is project settings and may be committed); a committed copy is flagged only when it carries /opt/trinity/ hook paths or credential keys."
     - "2.4: Knowledge-brain upgrade path now points at /create-agent:custom + /agent-dev:add-memory — the kb-agent wizard was retired from the marketplace (create-agent 2.0.0, 2026-09-14)"
@@ -25,7 +26,7 @@ metadata:
 
 # Agent Fleet Analysis
 
-> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `agent-fleet-analysis vX.Y — recent: <summary>`. Then proceed.
+> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` in this file's frontmatter (read the file if it is not in view) — e.g. `agent-fleet-analysis vX.Y — recent: <summary>`. Then proceed.
 
 Audit a stack of automations and agents and answer one question per item: **keep it, wrap it, or rebuild it?**
 
@@ -169,7 +170,7 @@ test -f "$AGENT_DIR/.env.example"      && HAS_ENV_EXAMPLE=1  || HAS_ENV_EXAMPLE=
 test -f "$AGENT_DIR/.gitignore"        && HAS_GITIGNORE=1    || HAS_GITIGNORE=0
 test -d "$AGENT_DIR/.claude"           && HAS_CLAUDE_DIR=1   || HAS_CLAUDE_DIR=0
 test -d "$AGENT_DIR/.claude/skills"    && HAS_SKILLS=1       || HAS_SKILLS=0
-test -d "$AGENT_DIR/.claude/memory"    && HAS_MEMORY=1       || HAS_MEMORY=0
+{ test -d "$AGENT_DIR/.claude/memory" || test -d "$AGENT_DIR/memory"; } && HAS_MEMORY=1 || HAS_MEMORY=0
 test -f "$AGENT_DIR/fleet.yaml"        && HAS_FLEET=1        || HAS_FLEET=0
 ```
 
@@ -205,10 +206,12 @@ Score each agent on **agent quality** — not platform-specific files. These dim
 | `.env.example` exists documenting required env vars | 15 | Portability — anyone can understand what credentials the agent needs |
 | `.gitignore` exists excluding secrets (.env, .mcp.json) | 15 | Security — credentials stay out of version control |
 | `.claude/skills/` directory present with ≥ 1 skill | 15 | Structured capability — the agent knows how to do something specific |
-| `.claude/memory/` directory present | 10 | State persistence — the agent learns and remembers across sessions |
+| `.claude/memory/` or a top-level `memory/` directory present | 10 | State persistence — the agent learns and remembers across sessions |
 | No credential exposure detected in tracked files | 15 | Security hygiene — hardcoded secrets are a critical risk |
 | `template.yaml` exists (deployment metadata) | 10 | Deployability — can run on any platform without manual setup |
 | **Total** | **100** | |
+
+An agent with no skill of its own — nothing under `.claude/skills/` beyond scaffold upkeep skills such as onboarding or dashboard updates — is capped at 59: it cannot do its job yet, whatever else is in place.
 
 Score label:
 - 80–100 → **Well-designed** (green)
@@ -247,7 +250,7 @@ The split is **mechanical vs. decision-gated**, not fast vs. slow — an agent e
 Infer from what's present:
 - Has `schedules:` in template.yaml → `scheduled`
 - Has `credentials.mcp_servers` in template.yaml → `mcp-connected`
-- Has `.claude/memory/` → `memory-enabled`
+- Has `.claude/memory/` or `memory/` → `memory-enabled`
 - Has `.claude/skills/` with ≥ 3 skills → `skill-rich`
 - None of the above → `basic`
 
@@ -320,7 +323,7 @@ If a Knowledge Brain exists: call out which agent fills this role and note which
 
 ### Memory Recommendation (per agent)
 
-For each agent that keeps no state (no `.claude/memory/`, no articulated state files), recommend a **specific memory kind** — installed via `/agent-dev:add-memory` — chosen from what the agent actually does:
+For each agent that keeps no state (no `.claude/memory/` or `memory/`, no articulated state files), recommend a **specific memory kind** — installed via `/agent-dev:add-memory` — chosen from what the agent actually does:
 - **file awareness** — the agent works over a corpus of documents/code it should know its way around
 - **knowledge graph** — the agent accumulates entities and relationships (contacts, competitors, dependencies)
 - **structured state** — the agent runs a repeatable process and must remember where things stand (queues, statuses, ledgers)
