@@ -5,10 +5,11 @@ allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion, Skill
 user-invocable: true
 argument-hint: "[--check]"
 metadata:
-  version: "1.41"
+  version: "1.41.1"
   created: 2026-07-01
   author: Ability.ai
   changelog:
+    - "1.41.1: Step 5 and the closing report no longer write the CLAUDE.md import line literally. The step takes the line from the last line of `templates/claude-section.md` (the template still ends with it, so CLAUDE.md gets the same import), and the report names it in words. Written literally, an at sign before an existing path made OpenCode read fleet/orchestration.md into the turn, and Trinity refuses that on OpenCode, so a re-run of this skill would have been refused"
     - "1.41: Platform-truth sync (Trinity dev fa82382f0, after v1.0.5; worded to hold on v1.0.5 too). Bundled runtime skills: orchestrate 1.23 (a refused schedule trigger is not a run to poll; a narrowed read never licenses a re-send; never `wake: false` on a parked dispatch) and sync-fleet-to-head 1.11 (a `clean` pull that kept a local file over the update is a conflict, read `kept_local_files`; the new would-overwrite 409). No change to the installer steps"
     - "1.40: The project layer (Q3) copies seven skills: project-plan 2.0 joins the set — the planner (kickoff · revise · check) that writes the plan.md ledger /project-status reads and never starts work. No change to the orchestration skills"
     - "1.39: Platform-truth sync (Trinity dev 7820af28, 1.0.5-rc2; worded to hold on v1.0.0 too) — the clone token's real UI path (Settings → MCP Keys → Personal GitHub Token; instance PAT under Settings → Integrations). Bundled runtime skills: orchestrate 1.22 (wake on ending, same-turn replay, bare /name refusal, rooms, template-source refusal), compose-system 1.8 (apply_system), discover-agents 1.12 (get_agent_permissions), sync-fleet-to-head 1.10 (tag pins), profile-fleet 1.9"
@@ -354,11 +355,12 @@ Append an `## Orchestration` section to the target agent's `CLAUDE.md` (only if 
 
 Also add a one-line pointer in the agent's Core Capabilities table for each installed skill (`/discover-agents`, `/compose-system`, `/orchestrate`) if such a table exists.
 
-**Import the narrative so it loads at session start.** `templates/claude-section.md` already ends with an `@fleet/orchestration.md` import — Claude Code pulls `@`-referenced files into context at load time. The grep-guard below covers the case where the `## Orchestration` section already existed (re-run) and predates this feature, so the import is added exactly once:
+**Import the narrative so it loads at session start.** `templates/claude-section.md` already ends with an `@fleet/orchestration.md` import — Claude Code pulls `@`-referenced files into context at load time. The grep-guard below covers the case where the `## Orchestration` section already existed (re-run) and predates this feature, so the import is added exactly once. It takes the import line from the template's last line rather than spelling it out, because some runtimes (OpenCode among them) read any file a skill names after an at sign into the turn, and Trinity refuses that:
 
 ```bash
-if ! grep -q '@fleet/orchestration.md' CLAUDE.md; then
-  printf '\n**Loaded at session start (design narrative):**\n@fleet/orchestration.md\n' >> CLAUDE.md
+IMPORT_LINE="$(tail -n 1 "$SKILL_DIR/templates/claude-section.md")"   # the at-sign import of fleet/orchestration.md
+if ! grep -qF -- "$IMPORT_LINE" CLAUDE.md; then
+  printf '\n**Loaded at session start (design narrative):**\n%s\n' "$IMPORT_LINE" >> CLAUDE.md
 fi
 ```
 
@@ -461,7 +463,7 @@ Print:
 - fleet/skill-map.yaml     (declared-intent skill map — edit this to add entries | not installed — reconcile-skill-map skipped)
 - fleet/orchestration.md   (NARRATIVE/intent — author §4–§7; imported into CLAUDE.md)
 - fleet/project-standard.md (project-management conventions — §0 Configuration carries the fleet values | not installed — Q3 skipped)
-- CLAUDE.md                (Orchestration section + @fleet/orchestration.md import added)
+- CLAUDE.md                (Orchestration section + import line for fleet/orchestration.md added)
 - dashboard.yaml           (Fleet section added — rows refresh on each /discover-agents | no dashboard.yaml)
 
 ### Trinity MCP: <available | not detected>
