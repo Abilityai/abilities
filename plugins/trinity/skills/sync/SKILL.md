@@ -6,10 +6,11 @@ disable-model-invocation: true
 user-invocable: true
 allowed-tools: Bash, Read, Write, Grep, Glob, mcp__trinity__list_agents, mcp__trinity__chat_with_agent, mcp__trinity__list_operator_queue, mcp__trinity__get_operator_queue_item, mcp__trinity__list_agent_schedules, mcp__trinity__create_agent_schedule, mcp__trinity__update_agent_schedule, mcp__trinity__toggle_agent_schedule, mcp__trinity__git_pull, mcp__trinity__get_git_status, mcp__trinity__get_git_log, mcp__trinity__get_git_sync_state, mcp__trinity__get_agent_compatibility_report
 metadata:
-  version: "2.8.1"
+  version: "2.8.2"
   created: 2025-02-05
   author: eugene
   changelog:
+    - "2.8.2: The deploy-a-different-branch example uses a remote named preview instead of dev. An at sign before a name that exists as a path (dev resolves to /dev in every container) made OpenCode read it into the turn, and Trinity refuses that on OpenCode, so every run of this skill there would have been refused"
     - "2.8.1: A remote created from `github:owner/repo@<tag>` is pinned (Trinity 1.0.5+): `git_pull` refuses it with 400 — re-create the agent at the new tag instead of push-and-pull"
     - "2.8.0: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — an agent on a working branch (`trinity/<agent>/<id>`, the default for an agent created from your own repo with your own token, ent#705) is verified by \"its branch contains local HEAD\", not equality, since each pull merges `main` into it; such a clone is never `git checkout`-ed onto another branch (switching branches means recreating the agent) — push @remote <branch> and deploy refuse it and say so"
     - "2.7.3: Trinity dev ed5904906 — open-item check asks the queue for status pending and pages on has_more; schedule reconcile names the schedules.manage grant an agent key needs to write another agent's schedules (ent#164); allowed-tools gains get_agent_compatibility_report, which Phase 7b already calls"
@@ -792,23 +793,23 @@ Staging environment updated.
 ### Deploy Different Branch to Remote
 
 ```
-User: /trinity-sync deploy @dev experimental
+User: /trinity-sync deploy @preview experimental
 
-Agent: Deploying 'experimental' branch to dev remote...
+Agent: Deploying 'experimental' branch to preview remote...
 
 [Verifies branch exists on origin]
-[Checks my-agent-dev working tree status]
+[Checks my-agent-preview working tree status]
 ⚠ Remote has uncommitted changes in session-files/ (runtime state)
 [Discarding runtime state]
-[Sending checkout commands to my-agent-dev]
+[Sending checkout commands to my-agent-preview]
 
 Deployment Complete:
-- Remote: my-agent-dev
+- Remote: my-agent-preview
 - Switched from: feature/x @ abc1234
 - Now on: experimental @ 8f3a1b2
 
 Update config to track this branch? (y/n): y
-Updated: dev remote now tracks 'experimental' branch.
+Updated: preview remote now tracks 'experimental' branch.
 ```
 
 ### Add New Remote

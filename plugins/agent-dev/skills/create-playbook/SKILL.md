@@ -6,11 +6,12 @@ user-invocable: true
 argument-hint: "[skill-name]"
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
 metadata:
-  version: "2.23"
+  version: "2.23.1"
   created: 2025-02-10
-  updated: 2026-11-15
+  updated: 2026-12-04
   author: Ability.ai
   changelog:
+    - "2.23.1: The `shell` field note spells the dynamic-context syntax out in words. Written literally, it put an exclamation mark directly before a backtick, and OpenCode ran the text from there to the next backtick as a shell command when the skill loaded (trinity-skills validator rule shell-line; same change as the trinity-skills mirror)"
     - "2.23: Platform-truth sync (Trinity dev 7820af28, 1.0.5-rc2; worded to hold on v1.0.0 too) — waking on an ask's ending is on by default on newer builds (read wakes_on_ending on the receipt); skill_not_granted also fires on a bare /name mention — re-send once without the slash"
     - "2.22: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — `withdraw_ask` (ent#901): an agent ends its own pending ask that went moot with a one-line reason (≤500 chars), never with `replaces`; `409 ask_ended` = the person answered first and the answer stands. The playbook-gap close-out withdraws the gap ask itself once the skill exists (it no longer says only a person ends an ask — only answering is person-only), and the Human-Gate Rule + gated template carry the moot case. Peer calls (ent#662): a permission edge covers the playbooks a target declares in its own repo; a library-assigned one needs a per-skill admin grant, else `refused` / `skill_not_granted` — terminal, nothing ran"
     - "2.21: Platform-truth refresh (Trinity dev 6434ff935, 1.0.0-rc1) — Human-Gate Rule: request_id is keyed to the decision, not the execution id (a scheduled re-run has a new one and did not replay); repeating a pending approval's proposal is refused 409 already_pending, changed facts go through `replaces`, and 409 replaces_ended means the person answered first (trinity#3247). Gated template carries the same wording"
@@ -302,7 +303,7 @@ Skills here run on the Claude Code engine and deploy to the Trinity platform, an
 - `when_to_use` — additional trigger context; combined with `description`, capped at 1,536 chars in skill listing
 - `arguments` — named positional args: `arguments: [issue, branch]` → `$issue`, `$branch` in content
 - `model`, `effort` — override model/effort while the skill is active (`model: inherit` keeps the session model; effort `low`/`medium`/`high`/`xhigh`/`max`)
-- `shell` — `bash` (default) or `powershell` for `!` command blocks
+- `shell` — `bash` (default) or `powershell` for dynamic-context commands (an exclamation mark written directly against a backticked command; spelled out in words here because OpenCode runs that syntax wherever it appears in a skill)
 - `context: fork` + `agent:` + `background:` — run the skill in a subagent; forks run in the **background by default** — set `background: false` for anything bound for scheduled/headless use (see the Foreground-Fork Rule)
 - `paths:` — glob patterns to scope auto-activation
 - `hooks:` — skill-scoped lifecycle hooks

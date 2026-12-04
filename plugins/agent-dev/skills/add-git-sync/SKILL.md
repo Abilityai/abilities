@@ -4,10 +4,11 @@ description: Add git-as-state hooks to an agent — auto-commits on Stop, rebase
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
 user-invocable: true
 metadata:
-  version: "1.4"
+  version: "1.4.1"
   created: 2026-04-21
   author: Ability.ai
   changelog:
+    - "1.4.1: The first-run checklist names the negation line it expects git check-ignore to report (`!.claude/settings.json`). The earlier wording put an exclamation mark directly before a backtick, and OpenCode ran the text from there to the next backtick as a shell command when the skill loaded (trinity-skills validator rule shell-line; same change as the trinity-skills mirror)"
     - "1.4: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — local-session durability, not a deployment companion. On a deployed agent the platform heartbeat owns commit-and-push (ruling 2026-09-25, trinity-enterprise#708 §1c: one writer, visible in sync health); two writers running `git add -A` on one tree is the race it rules out, so every hook now stands down when the Trinity platform is present (`/opt/trinity/hooks`). `.claude/settings.json` is committable on 1.0 (ent#708 retired the #2036 file-level ignore for a content guard): the .gitignore comment says so, the negation stays for pre-1.0 instances, and the skill warns that a non-empty top-level `env` (or another credential-bearing key) keeps the file out of every platform commit"
     - "1.3.1: Fix — the runtime replaces every dollar-digit placeholder in a skill body with the words the skill was invoked with, so dollar-digit text here was rewritten on runs with arguments. Shell positionals are now ${0}/${1}, intended placeholders $ARGUMENTS[0], and prices are written in USD (library validator rule arg-substitution, 2026-10-10)"
     - "1.3: .gitignore rationale corrected — the platform no longer bakes ~/.claude/settings.json (guardrail registration moved to root-owned /etc/claude-code/managed-settings.json, ent#345); the ignore rule stays because a committed copy with container-only hook paths bricks outside clones"
@@ -267,7 +268,7 @@ Remote: `<REMOTE>/<BRANCH>`  (if applicable)
 - Stop: auto-commit (and push, if remote-push)
 
 ### First-run checklist
-1. Commit this setup: `git add .claude/hooks/ .claude/settings.json .gitignore CLAUDE.md && git commit -m "Add git-sync hooks"` — then verify the negation actually wins with `git check-ignore -v .claude/settings.json` (it should report the `!` line, or report nothing). If `settings.json` is ignored, the hooks are registered nowhere on any clone but this one.
+1. Commit this setup: `git add .claude/hooks/ .claude/settings.json .gitignore CLAUDE.md && git commit -m "Add git-sync hooks"` — then verify the negation actually wins with `git check-ignore -v .claude/settings.json` (it should report the negation line `!.claude/settings.json`, or report nothing). If `settings.json` is ignored, the hooks are registered nowhere on any clone but this one.
 2. If remote-push: confirm `git remote -v` points at the right repo
 3. Trigger a test: make a trivial edit, let the session end, verify a Heartbeat commit appears
 
