@@ -5,16 +5,6 @@
 # local durability without syncing to a remote.
 
 set +e
-
-# On a Trinity-deployed agent the platform owns durability (trinity-enterprise#708):
-# its auto-sync heartbeat commits and pushes on a schedule, and its pull cycle keeps
-# the tree current. These hooks are for local sessions only, so two writers never
-# race on one working tree. Detection is the container's own environment.
-if [ -n "$TRINITY_BACKEND_URL" ] && [ -n "$AGENT_NAME" ]; then
-  echo '{"suppressOutput":true}'
-  exit 0
-fi
-
 INPUT=$(cat)
 STOP_HOOK_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false')
 [ "$STOP_HOOK_ACTIVE" = "true" ] && exit 0
@@ -24,6 +14,9 @@ cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || exit 0
 COAUTHOR="__COAUTHOR__"
 
 [ -f .git/NO_AUTOSYNC ] && exit 0
+# On a Trinity-deployed agent the platform heartbeat owns commit/pull (one writer,
+# trinity-enterprise#708) — stand down so two writers never race on one tree.
+[ -d /opt/trinity/hooks ] && exit 0
 [ -d ".git" ] || exit 0
 
 if git diff --quiet && git diff --cached --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then

@@ -4,13 +4,19 @@ description: Scaffold a new Trinity-compatible Claude Code agent from scratch on
 argument-hint: "[topic or purpose]"
 disable-model-invocation: false
 user-invocable: true
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion, Skill, mcp__trinity__list_agents
+allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion, Skill, mcp__trinity__list_agents, mcp__trinity__ask_operator, mcp__trinity__get_my_ask, mcp__trinity__withdraw_ask, mcp__trinity__create_agent, mcp__trinity__deploy_local_agent, mcp__trinity__get_agent_info, mcp__trinity__list_agent_schedules
 metadata:
-  version: "1.14"
+  version: "1.20"
   created: 2026-04-01
-  updated: 2026-09-22
+  updated: 2026-12-01
   author: Ability.ai
   changelog:
+    - "1.20: Platform-truth sync (Trinity dev fa82382f0, after v1.0.5; holds on v1.0.5 too) — `inbox/` joins the folders the platform owns: from the first release after 1.0.5 Trinity writes people's files into `inbox/<who>/`, keeps them out of git and untracks anything already committed there at agent start (ent#1373), so a scaffolded agent never uses `inbox/` for its own files"
+    - "1.19: Platform-truth refresh (Trinity dev 7820af282, 1.0.5-rc2; worded to hold on v1.0.0 too) — headless: `.env.example` is written as usual and only an agent on a base image older than Trinity 1.0.5 has it refused (trinity#3868), with the K-001 compatibility consequence named; a `template_source_not_allowed` / `template_upload_not_allowed` refusal (instance template-source allowlist, ent#591) raises one ask and is never retried from another source; the report guard no longer says every user key is refused (an admin's key naming the agent may act as it, ent#1024); the generated .gitignore re-includes `.trinity/brain-orb/`, the one authored .trinity path it was missing"
+    - "1.18: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — the agents.manage grant is found in Settings › Guardrails → Permissions to change itself (ent#887–891); headless gaps ask handles a pending ask the new brief makes moot with withdraw_ask (ent#901), corrects a changed ask with `replaces` (duplicate = already_pending), withdraw_ask added to allowed-tools; headless repository path commits the Repository line as a new commit (the guardrail refuses force pushes); .env.example notes the platform's `.env.*` protected path blocks Write headlessly (tracked upstream, no workaround); generated Project Structure carries the committed memory/ (write_user_memory for per-person facts), reports/<kind>/, project_files/<slug>/, platform-owned folders and $TMPDIR (#3797, ent#945); report `to` names the unfilled/multi-holder role refusal; record_metrics guard quotes the real refusal wording; generated .gitignore matches the platform list (.env.* with !.env.example / !.mcp.json.template, .tmp/, every authored .trinity re-include incl. plugins.yaml)"
+    - "1.17: Platform-truth refresh (Trinity dev ed5904906, 2026-10-09). Headless create: the approval ask now carries `options` and an object-shaped `proposal` (an approval without options is refused `options_required`), reads the real endings (chosen option / `(something else)` / cancelled / dismissed / expired) instead of approved/declined, and names the `agents.manage` grant an agent key needs for create_agent and deploy_local_agent (ent#164, default-deny); the repository path reads `git_mode` instead of promising auto-sync; the archive recipe pointer moves to the tool's `archive` parameter. Gaps ask and playbook-gap text cover `dismissed` and the ask caps (title ≤120). Metrics: a different value at the same ts corrects the point in place (ent#729) — never a new ts. Dashboard: no `chart` widget exists (image does); bound widgets keep a placeholder for older images and take `dims:`. Working branch needs the repo under the token's own account (ent#705). Schedule example is a playbook call; repo-deployed agents pull on their own (ent#703)"
+    - "1.16: Headless mode — the wizard now runs inside a deployed Trinity agent (no interactive question tool): the brief carries every answer, real gaps go out as ONE batched ask_operator instead of guesses or placeholders, the skill-outline gate folds into one approval ask before creation, and the last step creates the agent on the agent's own instance (GitHub repo + create_agent when a token exists, else deploy_local_agent with an explicit no-reproducible-source warning) instead of /trinity:onboard. Also: dashboard.yaml widgets always carry value (+ color on status) — Trinity's compatibility check D-003 is HARD and requires them even on metric-bound widgets (trinity-enterprise#765, from the in-Trinity experiment #764)"
+    - "1.15: Platform-truth refresh (Trinity dev 863240f3, 2026-09-30) — generated .gitignore stops ignoring .claude/settings.json (ent#708: project settings may be committed; the platform filters only /opt/trinity/-hook or credential-bearing copies); playbook-gap escalation raises mcp__trinity__ask_operator + reads back with get_my_ask, queue file kept as the two-release fallback (ent#611); deploy guidance explains the working-branch default — own write-scoped token → trinity/<agent>/<id> + auto-sync, else pull-only, git_mode reports which (ent#705); Reporting section gains the `to` role, audience_email deprecated (ent#606); report guard matches the new refusal wording `requires a key that carries an agent identity` (#2975)"
     - "1.14: Platform-truth refresh (Trinity dev 1a1deb2b, the ent#476 metrics merge, 2026-09-22) — the generated /update-dashboard no longer publishes a kpi_snapshot report: with record_metrics live the metric store IS the history, and a KPI report was a second store for the same number (operator ruling 2026-09-21: one mechanism, report retired as a data path; reports stay for narrative results). Fence hygiene: every generated-file block that itself contains fences (CLAUDE.md, onboarding, update-dashboard, README, reconcile-docs, the plugin-install example) now uses a four-backtick outer fence so the inner fences nest instead of closing the block — clears the standing Gate 1 B4 findings"
     - "1.13: Declared business metrics (trinity-enterprise#482; platform contract ent#477 registry / ent#478 record_metrics / ent#479 read) — Step 5 template.yaml gains a `metrics:` block derived from the wizard's answers (each one a KPI the agent's domain actually produces, never decorative; `cadence` matches the scaffolded /update-dashboard schedule; `direction` / `aggregation` / `dimensions` where they carry meaning), the generated /update-dashboard posts the same numbers as points via `record_metrics` after writing dashboard.yaml (guarded: off Trinity it degrades to the file write; `metric_undeclared` → `refresh_metric_definitions`), and dashboard widgets may bind `metric: <name>` to a declared series instead of being snapshotted. One playbook computes the numbers once and writes both surfaces — the Dashboard tab's button already calls /update-dashboard"
     - "1.12: Platform-truth refresh (Trinity dev 9ac2ceae, 0.9.5-rc2) — the playbook-gap operator-queue item is keyed `id` (operator-queue-v1 schema; an entry carrying only request_id is silently skipped), the schedules timezone note no longer claims legacy IANA aliases 500 (tzdata-legacy shipped in v0.9.0, #1823), and the .gitignore comment for .claude/settings.json reflects ent#345 — platform hooks live in root-owned /etc/claude-code/managed-settings.json, the ignore rule guards against a stale agent-local copy bricking outside clones"
@@ -33,6 +39,20 @@ metadata:
 > ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `create-agent vX.Y — recent: <summary>`. Then proceed.
 
 Scaffold a complete Claude Code agent from scratch. The agent will be Trinity-compatible and ready for development with playbook-based skill creation.
+
+---
+
+## HEADLESS MODE (read first)
+
+You are **headless** when the `AskUserQuestion` tool is not available — typically when this wizard runs inside a deployed Trinity agent (a builder agent) rather than a person's Claude Code session. Interactive sessions ignore this section entirely.
+
+In headless mode every `AskUserQuestion` below is replaced by these rules:
+
+1. **The brief is the answer.** Take purpose, name, destination, skills, plugins, credentials and schedules from the argument. Destination defaults to `~/builds/[agent-name]`; plugins default to `agent-dev` + `trinity`.
+2. **Decorative choices take the default silently** — the avatar prompt, widget layout, wording. Never ask about them.
+3. **Real gaps go out as ONE ask, never as guesses.** A real gap is something the generated agent cannot work without and the brief does not say: the data sources it watches, the accounts it posts to, a currency or locale, an external system's name. Collect every gap first, then raise a single `mcp__trinity__ask_operator` — `request_id: "create-agent:[agent-name]:gaps"`, `type: "question"`, `title: "[Agent Display Name] — N details needed before I build it"`, `question`: the numbered gaps, each with the default you would use. Write `~/builds/[agent-name].pending.md` (the brief + the request_id + the gap list), report that you are waiting on the ask, and **end the turn**. On the next invocation for the same agent, read the pending file and `mcp__trinity__get_my_ask(request_id)`: answered → merge the answers and continue from Step 2; cancelled or dismissed → stop and say so (do not raise the same ask again); expired → continue with the stated defaults and list them as assumptions in the Completion summary; still pending and the new brief already answers it → `mcp__trinity__withdraw_ask(request_id, reason)` with a one-line reason, then continue (`ask_ended` means the person answered first — read and use that answer); still pending with nothing new → end the turn. If the facts changed while the ask is pending, raise the corrected ask with `replaces: <request_id>` rather than a second ask (a duplicate is refused `already_pending`); never use `replaces` as a close-out. Keep the title ≤120 characters and the question ≤4,000 (longer is refused); the gaps are one decision — "confirm or correct these defaults" — never a list of unrelated approvals. Never write `REPLACE-ME` placeholders for a gap you could have asked about.
+4. **One approval before anything leaves the workspace.** The Step 6 "present each skill outline" gate and the Step 13/14 questions fold into a single approval ask at the end — see **Step 14 → Headless**. Nothing is pushed or created before it is approved.
+5. **Schedules stay declared `enabled: false`** (the default below). The created agent is non-production until a person reviews it.
 
 ---
 
@@ -166,7 +186,7 @@ Standard operating procedure for incoming requests — from your user, from othe
 | Question about this agent, its data, or its domain | Answer directly — no skill needed |
 | Any other task request | **Playbook gap** — see below |
 
-**Playbook gap** — a task request no skill covers. Handle it manually if it's safe and in scope, and flag the gap so it can become a playbook: interactively, tell the user in your reply; headless on Trinity, file an operator-queue item (append to `~/.trinity/operator-queue.json` — schema `operator-queue-v1`, a `requests[]` entry with `"id": "playbook-gap-<slug>"` (the key is `id`, not `request_id` — an entry without `id` is silently skipped), `"type": "alert"`, `"status": "pending"`, a short `title`, and `question` = what was asked). Suggest `/agent-dev:create-playbook` for request types that recur. When a new skill lands, add its row here and to Core Capabilities.
+**Playbook gap** — a task request no skill covers. Handle it manually if it's safe and in scope, and flag the gap so it can become a playbook: interactively, tell the user in your reply; headless on Trinity, raise an ask with `mcp__trinity__ask_operator` (`request_id: "playbook-gap-<execution_id>-<slug>"`, `type: "alert"`, a short `title`, `question` = what was asked) — a repeat with the same `request_id` returns the first receipt instead of a second ask; read how it ended with `mcp__trinity__get_my_ask`. An expired ask means *not approved*: re-ask only with new information and set `supersedes_expired`. A dismissed ask is the person choosing not to answer — do not raise it again straight away. Keep the title under 120 characters. On an image without the tool, append the entry to `~/.trinity/operator-queue.json` instead (a two-release fallback, keyed `id`). Suggest `/agent-dev:create-playbook` for request types that recur. When a new skill lands, add its row here and to Core Capabilities.
 
 ## How to Work With This Agent
 
@@ -198,7 +218,7 @@ Build this agent iteratively:
 
 When you're ready to run this agent remotely (scheduled tasks, always-on, API access), run `/trinity:onboard` from this directory. It configures Trinity compatibility and deploys the agent to your instance.
 
-**Deploy from the repository.** Push this agent to GitHub and add a GitHub token to your Trinity instance (Settings → GitHub token, fine-grained PAT with *Contents: Read*) before onboarding. Trinity then clones the repo and tracks the branch, so the deployed agent is always a named commit and updates ship with `git push` — no re-uploading. Deploying from local files still works and stays the fallback for an agent with no repo yet.
+**Deploy from the repository.** Push this agent to GitHub before onboarding. With **your own** GitHub token on Trinity (a fine-grained PAT with *Contents: Read and write* on this repo) and the repo under that same GitHub account, Trinity clones the repo and gives the agent a working branch it alone writes (`trinity/<agent>/<id>`) with auto-sync on, so its work lands back in git. A read-only token, the instance-wide token an admin set, or a repo owned by an organisation or someone else gives a pull-only agent that tracks the branch; the create response's `git_mode` (`pushes`, `reason`) says which you got and why. Either way the deployed agent is a named commit — no re-uploading. Deploying from local files still works and stays the fallback for an agent with no repo yet.
 
 After deploying, interact with your remote agent through the Trinity MCP tools available in Claude Code.
 
@@ -208,12 +228,14 @@ Learn more at [ability.ai](https://ability.ai)
 
 Once deployed, publish **structured reports** so an operator can see what you produced without reading chat. At the end of any skill that yields a meaningful result — a summary, a batch of items, a metrics snapshot — call the `mcp__trinity__report` MCP tool. The report appears on this agent's **Reports** tab and the fleet-wide **Operations → Reports** view.
 
+- **`to`:** name the role the report is for — `primary` (the person this agent serves), `approver`, `viewer` or `operator`; the platform resolves the person. Omitting it publishes an operator-only report. A role nobody fills, or one several people fill, is refused by name — re-address to `primary` or omit `to`; never retry unchanged. Never pass `audience_email` (deprecated).
+
 - **When:** at the end of result-producing skills and scheduled runs — not for conversational replies.
 - **`report_type`:** namespaced `lower_snake` segments joined by `.` — `^[a-z0-9_]+(\.[a-z0-9_]+)+$`. **Hyphens are rejected (422)**, so an agent named `pr-reviewer` reports as `pr_reviewer.weekly_summary`, not `pr-reviewer.weekly_summary`.
 - **`title`:** one short line (≤300 chars). **`payload`:** a JSON **object** (≤5 MiB serialized — a top-level array or scalar is rejected).
 - **`display_hint`:** `table` (`{columns, rows}`), `kpi` (`{tiles:[{label,value,unit?}]}`), `markdown` (`{markdown}`), `timeline` (`{events:[{ts,label,detail}]}`), `json` (raw), or omit to let Trinity infer from `report_type`. Pick deliberately — the customer-facing Workspace Reports tab renders through these same renderers, so a mismatched hint is visible to users.
 - **Read before you write:** call `mcp__trinity__list_reports` first (metadata only — filters `report_type`, `hours` ∈ {0,1,6,24,168,720}, `search`) to avoid duplicating or contradicting a report you already filed, then `mcp__trinity__get_report` with an id to diff this period against the last.
-- **Guard the call:** the tool publishes under this agent's own **agent-scoped** key. If `mcp__trinity__report` isn't available — e.g. running locally — or it refuses with `The report tool requires an agent-scoped API key` (a session connected with a user/admin key sees the tool but cannot report), skip it silently and never retry. **Trinity is an upgrade, not a requirement.**
+- **Guard the call:** the tool publishes under this agent's own **agent-scoped** key. If `mcp__trinity__report` isn't available — e.g. running locally — or it refuses because the key `requires a key that carries an agent identity` (a session on a user key cannot report as this agent unless it is an admin's key naming the agent with `agent_name`; this agent never passes one), skip it silently and never retry. **Trinity is an upgrade, not a requirement.**
 
 Reports complement `dashboard.yaml`: the dashboard is the *current* snapshot (overwritten each refresh); reports are an *append-only* history of what the agent accomplished.
 
@@ -267,8 +289,12 @@ These plugins are installed during onboarding (`/onboarding` handles this automa
       onboarding/SKILL.md       # Setup progress tracker
       update-dashboard/SKILL.md # Dashboard metrics updater
       reconcile-docs/SKILL.md   # Doc/skill/architecture coherence check
-  memory/                # Persistent state (if using memory plugin)
+  memory/                # The agent's memory — committed, shared by everyone it serves (per-person facts → write_user_memory)
+  reports/<kind>/        # Dated outputs a skill produces, one folder per kind
+  project_files/<slug>/  # Working files for one piece of work
 ```
+
+On Trinity the platform owns `data/`, `public/`, `uploads/`, `inbox/`, `shared-out/`, `shared-in/`, `content/` and `.trinity/` — never use them as this agent's own folders. Scratch work goes to `$TMPDIR`, not `/tmp` (noexec).
 
 ## Artifact Dependency Graph
 
@@ -491,7 +517,7 @@ metrics:
 #   - name: Daily summary
 #     cron: "0 9 * * *"
 #     timezone: UTC
-#     message: "Summarize yesterday's activity and surface anything needing attention."
+#     message: "/[skill-name]"   # a one-line playbook call — never prose
 #     purpose: Daily status digest
 #     enabled: false
 ```
@@ -554,7 +580,7 @@ metadata:
 - Match the tools to what the skill actually needs (don't grant Write if it only reads)
 - **Publish a report on result-producing skills:** if a skill yields a surfaceable result (a summary, a batch, metrics), end it with a step that calls `mcp__trinity__report` (`report_type: <agent>.<result>`, a fitting `display_hint`) — guarded so it only fires when the tool is available on Trinity (see CLAUDE.md → *Reporting to Trinity*)
 
-**Present each skill outline to the user before creating it.** Show the name, purpose, steps, and tools. Let them adjust before you write the files.
+**Present each skill outline to the user before creating it.** Show the name, purpose, steps, and tools. Let them adjust before you write the files. *(Headless: write the files directly; the outlines travel in the one approval ask at Step 14.)*
 
 ---
 
@@ -795,13 +821,13 @@ sections:
         external: true
 ```
 
-**Widget types:** metric (label/value/trend/unit), status (label/value/color), progress (label/value 0-100), text (content), markdown (content), table (columns/rows), list (items/max_items), link (label/url), chart (chart_type/series), divider, spacer.
+**Widget types:** metric (label/value/trend/unit), status (label/value/color), progress (label/value 0-100), text (content), markdown (content), table (columns/rows), list (items/max_items), link (label/url), image (src/alt), divider, spacer. There is no chart widget — give a `metric` or `progress` widget a stable `id` and the platform draws its sparkline from history.
 
 **Colors:** green, yellow, red, gray, blue, orange, purple.
 
 **Customization:** Choose 2-3 sections with 3-6 widgets that reflect the agent's actual domain and skills. Keep it focused — `/update-dashboard` fills in real values later.
 
-**Bind widgets to declared metrics where one exists:** a `metric` or `status` widget may carry `metric: <name>` (a name from the Step 5 `metrics:` block). A bound widget reads the recorded series — value, point time, stale flag, sparkline — instead of being snapshotted, so `/update-dashboard` no longer has to hand-type its value (`value` / `color` become optional on bound widgets). Unbound widgets keep working as before.
+**Bind widgets to declared metrics where one exists:** a `metric`, `status` or `progress` widget may carry `metric: <name>` (a name from the Step 5 `metrics:` block). A bound widget reads the recorded series — value, point time, stale flag, sparkline — instead of being snapshotted, so `/update-dashboard` no longer has to hand-type its value. **Still write `value` on every `metric` widget and `value` + `color` on every `status` widget, bound or not** (use `"—"` and `gray` as placeholders): current Trinity exempts bound widgets from those fields and ignores what you write, but an agent on an older base image still fails the HARD compatibility check `D-003` without them and is reported as incompatible. A metric declared with `dimensions` needs `dims: {key: value}` on the widget to show one series — without it the tile shows the folded number. Unbound widgets keep working as before.
 
 ### 8b. Generate /update-dashboard skill
 
@@ -858,7 +884,7 @@ record_metrics(points=[
 ], execution_id="<from your Execution Context block, when present>")
 ```
 
-Rules: only metrics declared in `template.yaml` (`metric_undeclared` → add it there, then call `refresh_metric_definitions` and retry once); one point per metric per run (identity is metric + ts + dims — re-sending the same observation is deduplicated, a correction is a new `ts`); a `status` value must be one of its declared `values`. Skip this step **silently** when the tool is absent (local run) or refuses with an agent-scoped-key error — the dashboard write above still succeeds. Trinity is the upgrade, never the gate.
+Rules: only metrics declared in `template.yaml` (`metric_undeclared` → add it there, then call `refresh_metric_definitions` and retry once); one point per metric per run (identity is metric + ts + dims — re-sending the same observation is deduplicated; a different value at the same `ts` restates the point in place and the result counts it as `corrected` — keep the period's `ts`, never record a correction at a new one); a `status` value must be one of its declared `values`. Skip this step **silently** when the tool is absent (local run) or refuses because the key `requires a key that carries an agent identity` (a user/admin-key session) — the dashboard write above still succeeds. Trinity is the upgrade, never the gate.
 
 ### Step 4: Confirm
 
@@ -874,7 +900,7 @@ Note: On Trinity remote, the dashboard path is `/home/developer/dashboard.yaml`.
 ## Outputs
 
 - Updated `dashboard.yaml` with current metrics
-- Recorded points for every declared metric (Trinity) — `<n> recorded, <m> deduplicated`
+- Recorded points for every declared metric (Trinity) — `<n> recorded, <m> deduplicated, <k> corrected`
 ````
 
 **Customize** the "Gather Metrics" step to reference the specific data sources this agent uses.
@@ -1086,6 +1112,8 @@ Apply approved edits to **descriptive targets** (`README.md`, `ARCHITECTURE.md`)
 
 Write `[destination]/.env.example`:
 
+> **Headless (inside a Trinity agent):** write `.env.example` as usual. An agent on a base image older than Trinity 1.0.5 has Write/Edit on it refused by the `.env.*` protected path (trinity#3868). On that refusal, do not work around it: list the variables in the Completion summary as a gap, and if `.mcp.json.template` uses `${VAR}`s, also say that the new agent will fail the hard compatibility check K-001 until a person adds the file.
+
 ```
 # [Agent Display Name] Configuration
 # Copy this to .env and fill in your values
@@ -1110,6 +1138,9 @@ Write `[destination]/.gitignore`:
 # Credentials - never commit
 .mcp.json
 .env
+.env.*
+!.env.example
+!.mcp.json.template
 *.pem
 *.key
 
@@ -1124,23 +1155,24 @@ Write `[destination]/.gitignore`:
 .claude/plugins/
 .claude/backups/
 .claude/settings.local.json
-# Container-only config: platform hook registration lives in root-owned
-# /etc/claude-code/managed-settings.json (ent#345) — a committed ~/.claude/settings.json
-# is agent-local, and a stale copy carrying container-only hook paths bricks any clone
-# made outside the container (the missing hook exits 2, which Claude Code reads as
-# "block this tool call"). Trinity untracks a committed copy on the next Push
-# (trinity#2036/#2529).
-.claude/settings.json
+# .claude/settings.json is NOT ignored: it is this agent's project settings and may be
+# committed (ent#708). Trinity keeps it out of a commit only when it carries container
+# paths (/opt/trinity/ hooks) or credential-bearing keys (env, apiKeyHelper,
+# awsAuthRefresh, awsCredentialExport, gcpAuthRefresh, otelHeadersHelper).
 # Trinity runtime state — star form so authored hooks stay tracked
 .trinity/*
 !.trinity/pre-check
 !.trinity/post-check
+!.trinity/pre-snapshot
 !.trinity/setup.sh
+!.trinity/persistent-processes.allow
+!.trinity/brain-orb/
+!.trinity/pipelines/
+!.trinity/plugins.yaml
 credentials.json
-*.pem
-*.key
 
 # Runtime
+.tmp/
 content/
 session-files/
 node_modules/
@@ -1192,6 +1224,8 @@ cd [destination] && git init && git add -A && git commit -m "Initial agent scaff
 ---
 
 ## STEP 13: Create GitHub Repository
+
+*Headless: skip this step here — the repository is created inside Step 14 → Headless, after approval.*
 
 Ask the user if they want to create a GitHub repository for this agent.
 
@@ -1271,9 +1305,20 @@ Move on silently — the agent works fine without a remote. Note once, without p
   1. **Yes, deploy now (Recommended)** — deploy from the repository via `/trinity:onboard`
   2. **Not now** — keep it local; deploy later with `/trinity:onboard` from the agent directory
 
-**If confirmed:** set the working directory to `[destination]`, then invoke `/trinity:onboard` (Skill tool). It owns the deployment end-to-end, and it is **repository-first**: with a pushed GitHub remote (Step 13) it deploys via `create_agent(template: "github:owner/repo@branch")` — Trinity clones the repo, tracks the branch, and materializes the `template.yaml` schedules at creation, after which every change ships by `git push` + `git_pull` instead of re-uploading the agent. Without a remote it falls back to a local-file deploy and offers to promote the agent onto the repo path afterwards. Either way it injects credentials and reconciles schedules. Do **not** inline raw `mcp__trinity__create_agent` / `mcp__trinity__deploy_local_agent` calls here — `/trinity:onboard` is the single source of truth for deployment. If `/trinity:onboard` isn't available (trinity plugin not installed), tell the user to run `/plugin install trinity@abilityai` and then `/trinity:onboard` from the agent directory — don't attempt a manual deploy.
+**If confirmed:** set the working directory to `[destination]`, then invoke `/trinity:onboard` (Skill tool). It owns the deployment end-to-end, and it is **repository-first**: with a pushed GitHub remote (Step 13) it deploys via `create_agent(template: "github:owner/repo@branch")` — Trinity clones the repo, tracks the branch, and materializes the `template.yaml` schedules at creation, after which every change ships by `git push` — the container pulls on its own cycle (ent#703); `git_pull` only when you want it now — instead of re-uploading the agent. Without a remote it falls back to a local-file deploy and offers to promote the agent onto the repo path afterwards. Either way it injects credentials and reconciles schedules. Do **not** inline raw `mcp__trinity__create_agent` / `mcp__trinity__deploy_local_agent` calls here — `/trinity:onboard` is the single source of truth for deployment. If `/trinity:onboard` isn't available (trinity plugin not installed), tell the user to run `/plugin install trinity@abilityai` and then `/trinity:onboard` from the agent directory — don't attempt a manual deploy.
 
 **If declined:** move on silently.
+
+### Headless (running inside a deployed Trinity agent)
+
+`/trinity:onboard` is for a person's local session; inside an agent, create the new agent on **this agent's own instance** with the Trinity tools directly:
+
+1. **Approval ask.** Raise one `mcp__trinity__ask_operator` — `request_id: "create-agent:[agent-name]:create"`, `type: "approval"`, `options: ["Create it", "Do not create"]` (an approval without options is refused), `title: "Create [Agent Display Name] on this instance?"` (≤120 characters), `question`: the assumptions made, `proposal`: a JSON **object** of at most 8 KB — `{purpose, skills: [{name, purpose}], schedules (all declared off), credentials (names only), source_mode}`; skill steps stay in the scaffold, not the ask. Record it in the pending file and end the turn. On the next invocation read `get_my_ask`: response `Create it` → continue; `Do not create`, cancelled, dismissed or expired → keep the scaffold on disk, stop, and say where it is (dismissed or expired: do not re-raise without new information; a re-ask after expiry sets `supersedes_expired`); response `(something else)` → no option is approved: re-plan from `response_text` and raise a new `request_id`.
+2. **Permission first.** From an agent key, `create_agent` and `deploy_local_agent` need the `agents.manage` grant (off by default). On `agent_management_not_permitted`: raise one `mcp__trinity__ask_operator` (`type: "question"`, a title containing the literal `agents.manage`, e.g. `Grant agents.manage so I can create [agent-name]`), keep the scaffold and the pending file, and end the turn. Approving that ask grants nothing — an instance admin turns on *Manage other agents* in this agent's Settings › Guardrails → Permissions to change itself. Never retry unchanged. On `template_source_not_allowed` (the refusal lists `allowed_sources`) or `template_upload_not_allowed` from steps 4–5, the instance limits which sources agents may create from (an allowlist an admin sets — newer instances only): keep the scaffold and the pending file, raise one `mcp__trinity__ask_operator` (`type: "question"`) naming the source and *Settings → Agents → Template sources*, and end the turn. Never retry from another source.
+3. **Pick the source mode.** If a GitHub token is usable here (`gh auth status` succeeds, or `GITHUB_TOKEN` is set), use the **repository path**; otherwise the **local path**.
+4. **Repository path (preferred — reproducible source):** create a **private** repo `[agent-name]` under the token's account (`gh repo create [agent-name] --private --source=[destination] --push`), add the `**Repository:**` line to CLAUDE.md as a **new commit** and push normally (never Step 13's amend + force-push — the platform guardrail refuses force pushes), then `mcp__trinity__create_agent(name: "[agent-name]", template: "github:<owner>/[agent-name]", kind: "agent")`. Read `git_mode` in the response: `pushes: true` → working branch with auto-sync; otherwise the agent is pull-only and `reason` says why (Trinity clones with the owner's saved GitHub token or the instance one, not this container's) — report it in the Completion summary. A 400 saying the repo is not found or private means that token cannot read the new repo: fall back to the local path and say so.
+5. **Local path (no token):** `mcp__trinity__deploy_local_agent(name: "[agent-name]", archive: <base64 of a gzipped tar of [destination]>)`. Build the archive exactly as the tool's `archive` parameter description specifies (manifest script → `COPYFILE_DISABLE=1` tar with the same excludes → base64) — including its `.trinity-manifest.json` integrity file — from a **copy** of the scaffold, excluding `.git`, `node_modules`, `__pycache__`, `.venv`, and never including a `.env`. State plainly in the Completion summary: *no reproducible source — this agent has no repository, no auto-sync, and changes must be re-uploaded; push it to a repo and recreate from it when a token is available.*
+6. **Verify on evidence, not on the call's status:** `mcp__trinity__get_agent_info(name)` returns the new agent's template, and `list_agent_schedules` shows every schedule `enabled: false`. Delete the pending file.
 
 **Carry the outcome forward:** if the deploy ran, reflect it in the Completion summary — a `✓ Deployed to Trinity — [instance URL]` line replacing any "deploy later" guidance; otherwise leave the summary as is.
 

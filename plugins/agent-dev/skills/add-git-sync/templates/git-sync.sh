@@ -13,16 +13,6 @@
 # - Always exit 0 (async hook — non-zero would be noise)
 
 set +e
-
-# On a Trinity-deployed agent the platform owns durability (trinity-enterprise#708):
-# its auto-sync heartbeat commits and pushes on a schedule, and its pull cycle keeps
-# the tree current. These hooks are for local sessions only, so two writers never
-# race on one working tree. Detection is the container's own environment.
-if [ -n "$TRINITY_BACKEND_URL" ] && [ -n "$AGENT_NAME" ]; then
-  echo '{"suppressOutput":true}'
-  exit 0
-fi
-
 INPUT=$(cat)
 STOP_HOOK_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false')
 [ "$STOP_HOOK_ACTIVE" = "true" ] && exit 0
@@ -32,6 +22,10 @@ cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || exit 0
 BRANCH="__BRANCH__"
 REMOTE="__REMOTE__"
 COAUTHOR="__COAUTHOR__"
+
+# On a Trinity-deployed agent the platform heartbeat owns commit/pull (one writer,
+# trinity-enterprise#708) — stand down so two writers never race on one tree.
+[ -d /opt/trinity/hooks ] && exit 0
 
 # Manual override escape hatch
 if [ -f .git/NO_AUTOSYNC ]; then

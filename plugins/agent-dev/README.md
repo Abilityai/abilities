@@ -60,8 +60,8 @@ For autonomous processing of project-level issues:
 ### Fleet Analysis & Migration
 
 ```
-/agent-dev:agent-fleet-analysis [path ...]   # Scan directories of agents (any paradigm), score them, get an architecture + roadmap report
-/agent-dev:agent-fleet-migrate [report|path] # Execute that report as a work order — non-destructive migration into verified Claude Code copies
+/agent-dev:agent-fleet-analysis [path ...] [--inventory zaps.csv]  # Audit automations and agents: keep, wrap or rebuild each one
+/agent-dev:agent-fleet-migrate [report|path] # Build what the audit calls for — keep items left alone, sources never changed
 ```
 
 ## Skills
@@ -76,12 +76,12 @@ For autonomous processing of project-level issues:
 | **add-backlog** | Install the full GitHub Issues development workflow |
 | **add-git-sync** | Install auto-commit hooks for durable cross-session state |
 | **add-orchestrator** | Make the agent a system-aware orchestrator — installs `/discover-agents` (scan a repo list for Trinity specs into `fleet/system-map.yaml`), `/compose-system` (map → Trinity `SystemManifest` → `deploy_system`), and `/orchestrate` (route / fan out / run ephemeral agents). Aligns with Trinity's `SystemManifest`; orchestration stays agent-owned. |
-| **add-canon** | Give the agent a shared canonical-data layer — a fleet **canon repo** (`agents/<name>/` owned folders in the two-zone schema + `protocols/`) with `/canon-publish`, `/canon-consume`, `/canon-reconcile`, `/canon-doctor` runtime skills. Own-folder-only writes, cross-folder via PR |
-| **add-canon-lint** | Install deterministic consistency linting into the canon repo — stdlib-Python linter + CI on every push (schema, key grammar, one-home-per-key, ownership, staleness, reachability), `lint/rules.yaml` severities, optional required PR check. Run once per fleet |
+| **add-canon** | Give the agent a shared canonical-data layer — a fleet **canon repo** (`agents/<name>/` owned folders in the two-zone schema + `protocols/`) with `/canon-publish`, `/canon-consume`, `/canon-reconcile`, `/canon-doctor` runtime skills. Own-folder-only writes, cross-folder via PR — except the shared `projects/` zone, which everyone writes directly |
+| **add-canon-lint** | Install deterministic consistency linting into the canon repo — stdlib-Python linter + CI on every push (schema, key grammar, one-home-per-key, ownership, staleness, reachability, shared-project charter envelope), `lint/rules.yaml` severities, optional required PR check. Run once per fleet |
 | **add-pipeline** | Install a long-running, multi-stage pipeline (heartbeat + status/recover/pause/resume runtime skills). Extend with `add-pipeline-instance` and `add-pipeline-stage`; lint with `validate-pipeline` |
-| **add-project-management** | Install the cross-actor project-management standard — GitHub Issues as the single write-authoritative registry, uniform task anatomy, the `open → pending-verification → done` completion lattice, loop closure in both directions, and projection sync (Google Tasks adapter v1). Writes `PROJECT_STANDARD.md` + five runtime skills (`/project-init`, `/project-task`, `/project-intake`, `/project-steward`, `/project-reconcile`). **Altitude:** governs humans + multiple agents on shared projects; for one agent's own dev-loop backlog use `add-backlog`. Moved here from its own plugin in 1.12.0 |
-| **agent-fleet-analysis** | Scan one or more directories of agents in **any paradigm** — Claude Code, n8n exports, framework apps (LangChain/CrewAI/AutoGen), freeform-coded LLM loops — score each (Fleet Maturity for Claude Code, Migration Readiness for the rest), recommend a fleet architecture (hub, knowledge brain, memory, canon layer) with every gap mapped to an installable marketplace skill, and emit an A4 PDF report + an agent-executable markdown work order |
-| **agent-fleet-migrate** | Execute the fleet-analysis work order — the *execute* half of the pair. Non-destructive: each agent is copied (or scaffolded, for non-Claude-Code paradigms) into `fleet-migrated/`, its logic extracted per paradigm (n8n node graphs, framework code, freeform prompts), every fix delegated to a named marketplace skill, every copy verified through `/create-agent:review`, ending with a before/after maturity report, capability coverage matrix, and a **gated** Trinity deploy offer. Sources are never mutated |
+| **add-project-management** | Install the cross-actor project-management standard — GitHub Issues as the single write-authoritative registry, uniform task anatomy, the `open → pending-verification → done` completion lattice, loop closure in both directions, and projection sync (Google Tasks adapter v1). Writes `PROJECT_STANDARD.md` + five runtime skills (`/project-init`, `/project-task`, `/project-intake`, `/project-steward`, `/project-reconcile`). **Altitude:** governs humans + multiple agents on shared projects; for one agent's own dev-loop backlog use `add-backlog`. Moved here from its own plugin in 1.12.0. A project lives at agent level (`project_files/<slug>/`) or, with `/project-init --canon`, as a shared project in the fleet canon — same charter, epic, steward and ledger; placement decides only who can read it (ruling R21) |
+| **agent-fleet-analysis** | Audit a stack of automations and agents in **any form** — n8n exports, a described list of Zapier / Make automations (CSV/JSON/YAML), framework apps (LangChain/CrewAI/AutoGen), custom AI code, plain scripts, Claude Code agents. Each automation gets a **keep / wrap / rebuild** verdict with the reason, the evidence and a confidence; keep means leave it alone, and the report says so. n8n workflows are read by a fixed script (`scripts/scan_automations.py`), so the same export gives the same signals every time. Existing Claude Code agents get a build-quality score and a fix list. Output: a PDF with a one-page summary for the operations lead and an appendix for engineers, plus a markdown and JSON work order. |
+| **agent-fleet-migrate** | Execute the audit's work order — the *execute* half of the pair. Follows the verdicts: **keep** items are left in place, **wrap** items get a wrapper agent that starts the unchanged workflow behind an approval step, **rebuild** items are scaffolded into `fleet-migrated/` with their logic extracted, existing Claude Code agents are copied and fixed. Sources are never changed; every built agent passes the review gate; the run ends with a per-verdict report and a gated deploy offer. |
 
 ### Development Workflow
 
@@ -106,6 +106,8 @@ Standalone skills — usable directly as `/agent-dev:<name>`, copied into an age
 
 ### Project Management (cross-actor)
 
+> **On Trinity with Projects** (standard 3.0, §28–§37) a project lives in the platform only: no epic, no task files, no labels, no sync. A person starts the project and picks its mode (Track / Propose / Auto); the platform wakes the steward, which plans once at kickoff, verifies done claims and starts work only with `start_project_task` as the mode allows. Development issues stay in their repo and are linked from tasks. `/project-init adopt <owner/repo#N>` moves a GitHub epic onto the platform. Off Trinity the earlier GitHub/folder mode runs as it was, frozen.
+
 Standalone skills — usable directly as `/agent-dev:<name>`, copied into an agent by `/add-project-management` (which also renders `PROJECT_STANDARD.md` from the template shipped in `project-init/`), and mirrored into the `trinity-skills` library. All five read `PROJECT_STANDARD.md` as their configuration; `/project-init` materializes it from the template when it is missing, so the set works when assigned from the library without the installer.
 
 | Skill | Description |
@@ -115,12 +117,14 @@ Standalone skills — usable directly as `/agent-dev:<name>`, copied into an age
 | **project-intake** | Headless intake primitive — route actionable items from any source into the registry, dedupe by meaning, return the issue number |
 | **project-steward** | Autonomous sweep — verify pending-verification claims, dispatch, escalate stalls, age open loops, write the digest |
 | **project-reconcile** | Projection sync — Google Tasks adapter v1 + the adapter contract for other surfaces |
+| **project-status** | Daily status for one project — what moved, what waits on the operator (Trinity asks), projected finish date from the `plan.md` ledger |
 
 ### Planning
 
 | Skill | Description |
 |-------|-------------|
-| **plan** | Plan large multi-session projects with scope analysis and approval gates |
+| **project-plan** | Plan a managed project and keep the plan true — milestones → tasks → subtasks with dependencies, written to the `plan.md` ledger and the task list behind one approval; `revise` re-plans after a change and logs what changed and why; `check` writes nothing. Part of the project-management family |
+| **project-plan-v1** | Frozen v1 planner for local single-agent use — splits one large job into sessions tracked in `project_plan.yaml` |
 
 ### Memory Systems
 
@@ -135,7 +139,7 @@ The `/add-memory` skill copies memory skills directly into the agent (no plugin 
 
 ### System Orchestration
 
-`/add-orchestrator` makes an agent **system-aware** — able to discover other agents (deployed *or* just sitting in a GitHub repo), describe what each can do, and put them to work. It installs seven fleet skills (plus an opt-in project-management pair) into the agent and a `fleet/` workspace:
+`/add-orchestrator` makes an agent **system-aware** — able to discover other agents (deployed *or* just sitting in a GitHub repo), describe what each can do, and put them to work. It installs seven fleet skills (plus the opt-in six-skill project-management set) into the agent and a `fleet/` workspace:
 
 | Skill Installed | Purpose |
 |------|----------|
@@ -146,8 +150,7 @@ The `/add-memory` skill copies memory skills directly into the agent (no plugin 
 | **profile-fleet** | Interview + introspect the agents, reconcile reality vs declared config, and correct the `orchestration.md` narrative behind a gate |
 | **fleet-reconcile** | Fold already-verified deltas (session fixes, audit corrections) into every doc surface behind one gate — no new evidence |
 | **reconcile-skill-map** | Diff the declared-intent `fleet/skill-map.yaml` against live `get_agent_skills`, apply approved additions via `assign_skill_to_agent`, report drift and never-reviewed agents — never auto-remove (ent#646 governance surface) |
-| **project-init** *(opt-in)* | Create/adopt a managed project (GitHub epic + workspace) per `fleet/project-standard.md` |
-| **project-steward** *(opt-in)* | Autonomous scheduled project driver — sweep, dispatch to labeled owners, escalate, age the operator's open loops, digest |
+| **project-\*** *(opt-in)* | The seven standalone project skills above, copied from this plugin (not embedded) and configured for the fleet by `fleet/project-standard.md` §0 — owners resolve through the fleet map, dispatch respects the narrative's §5 edges |
 
 **Nothing ends in silence (standard §12).** The bundle treats an unclosed loop as a defect in both directions. Inbound: `/orchestrate` isn't finished until the person who asked has actually been told the outcome — successes *and* failures — and every report ends with *your open loops / waiting on you / next without you*; the steward's digest opens the same way. Outbound: work parked on somebody the fleet can't dispatch to (a client, a vendor, a colleague, an agent in another fleet) is labeled `waiting-on:<actor>`, aged in every digest, and handed over with a follow-up drafted at 3 days and weekly after — **the agent drafts it, the human sends it.** Nothing in the bundle contacts a third party on the operator's behalf.
 
@@ -157,7 +160,7 @@ The multi-agent *definition* aligns with Trinity's `SystemManifest` — no paral
 
 ### Canonical Data Layer
 
-`/add-canon` gives an agent a **published data layer**: a separately-versioned git repo — the fleet's **canon** — where each agent owns `agents/<name>/` (the canonical business facts humans and other agents rely on) and `protocols/` holds inter-agent contracts. Humans and agents co-edit under one rule: **own-folder-only direct writes; everything else via branch + PR** (CODEOWNERS routes review). Every folder follows the **two-zone schema**: `facts.yaml` — the purely lintable zone, structured claims (`key` = lowercase dotted `subject.relation` with **one home per key fleet-wide**, plus `value`/`status`/`updated`/`review_by`/`source`) — beside free prose in `docs/` under a linted front-matter envelope, indexed from `profile.md`. Statuses (`canonical`/`draft`/`superseded`) separate conviction levels so ideas can't dress as canon. Each agent carries the duty to keep its folder true — `/canon-reconcile` runs on a schedule, verifies facts against their declared sources, re-stamps `review_by:`, and flags what it can't verify instead of guessing.
+`/add-canon` gives an agent a **published data layer**: a separately-versioned git repo — the fleet's **canon** — where each agent owns `agents/<name>/` (the canonical business facts humans and other agents rely on) and `protocols/` holds inter-agent contracts. Humans and agents co-edit under one rule: **own-folder-only direct writes; everything else via branch + PR** (CODEOWNERS routes review). Every folder follows the **two-zone schema**: `facts.yaml` — the purely lintable zone, structured claims (`key` = lowercase dotted `subject.relation` with **one home per key fleet-wide**, plus `value`/`status`/`updated`/`review_by`/`source`) — beside free prose in `docs/` under a linted front-matter envelope, indexed from `profile.md`. Statuses (`canonical`/`draft`/`superseded`) separate conviction levels so ideas can't dress as canon. Each agent carries the duty to keep its folder true — `/canon-reconcile` runs on a schedule, verifies facts against their declared sources, re-stamps `review_by:`, and flags what it can't verify instead of guessing. **Shared (company) projects live in canon too** — `projects/<slug>/` at the canon root carries the same `project.md` charter + `decisions.md` ledger as an agent-level `project_files/<slug>/`; canon placement decides only who can read it (ruling R21), it is the one zone every agent and human writes directly (ruling 2026-09-22 — the charter's `owner` is the steward), and `/canon-consume projects [slug]` reads it.
 
 | Skill Installed | Purpose |
 |------|----------|
@@ -207,4 +210,4 @@ This plugin consolidates:
 - playbook-builder (create-playbook, adjust-playbook)
 - file-indexing, brain-memory, json-memory, workspace-kit (memory templates)
 - github-backlog (backlog workflow)
-- project-planner (plan)
+- project-planner (project-plan — rewritten 2.0 as the planner of the project-management family; the original is frozen as project-plan-v1)
