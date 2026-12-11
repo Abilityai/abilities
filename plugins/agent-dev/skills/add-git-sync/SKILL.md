@@ -4,10 +4,11 @@ description: Add git-as-state hooks to an agent — auto-commits on Stop, rebase
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
 user-invocable: true
 metadata:
-  version: "1.4"
+  version: "1.4.1"
   created: 2026-04-21
   author: Ability.ai
   changelog:
+    - "1.4.1: Preflight says so when it runs inside a Trinity agent container (`/opt/trinity/hooks` present, the same check the hook scripts use): the hooks are still installed so local clones carry them, and the note explains they do nothing in the container because the platform heartbeat owns commit-and-push there"
     - "1.4: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — local-session durability, not a deployment companion. On a deployed agent the platform heartbeat owns commit-and-push (ruling 2026-09-25, trinity-enterprise#708 §1c: one writer, visible in sync health); two writers running `git add -A` on one tree is the race it rules out, so every hook now stands down when the Trinity platform is present (`/opt/trinity/hooks`). `.claude/settings.json` is committable on 1.0 (ent#708 retired the #2036 file-level ignore for a content guard): the .gitignore comment says so, the negation stays for pre-1.0 instances, and the skill warns that a non-empty top-level `env` (or another credential-bearing key) keeps the file out of every platform commit"
     - "1.3.1: Fix — the runtime replaces every dollar-digit placeholder in a skill body with the words the skill was invoked with, so dollar-digit text here was rewritten on runs with arguments. Shell positionals are now ${0}/${1}, intended placeholders $ARGUMENTS[0], and prices are written in USD (library validator rule arg-substitution, 2026-10-10)"
     - "1.3: .gitignore rationale corrected — the platform no longer bakes ~/.claude/settings.json (guardrail registration moved to root-owned /etc/claude-code/managed-settings.json, ent#345); the ignore rule stays because a committed copy with container-only hook paths bricks outside clones"
@@ -61,8 +62,17 @@ elif [ "$(cd "$REPO_ROOT" && pwd -P)" != "$(pwd -P)" ]; then
   exit 1
 fi
 
-# 3. Does .claude/settings.json exist? (create if missing)
-# 4. Do any of the target hooks already exist? (if yes, diff and ask)
+# 3. Running inside a Trinity agent container? The hooks stand down there (they act
+#    only in local sessions). Install anyway so the repo carries them for local
+#    clones, but say so plainly. Same check the hook scripts use.
+if [ -d /opt/trinity/hooks ]; then
+  echo "NOTE: this is a Trinity-deployed agent. The platform heartbeat owns commit/push here,"
+  echo "      so these hooks do nothing in this container. They act only in local sessions"
+  echo "      on a clone of this repo. Turn on auto-sync for this agent in Trinity."
+fi
+
+# 4. Does .claude/settings.json exist? (create if missing)
+# 5. Do any of the target hooks already exist? (if yes, diff and ask)
 ```
 
 If no `.git/`: ask "Initialize git repo here?" If yes, `git init`.
