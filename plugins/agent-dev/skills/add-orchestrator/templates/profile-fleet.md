@@ -8,10 +8,11 @@ allowed-tools: Read, Grep, Write, Edit, Bash, Skill, AskUserQuestion, mcp__trini
 effort: high
 user-invocable: true
 metadata:
-  version: "1.9"
+  version: "1.10"
   created: 2026-07-01
   author: orchestrator
   changelog:
+    - "1.10: Trinity 1.1.0 truth sync — the autonomy cross-check reads will_fire and held_by; next_run_at is empty on a held schedule from 1.1.0"
     - "1.9: Platform-truth sync (Trinity dev 7820af28, 1.0.5-rc2; worded to hold on v1.0.0 too) — an identical repeat replays the original receipt only within the same turn; from a later turn it starts the work again (trinity#3296)"
     - "1.8: Platform-truth refresh (Trinity dev ed5904906, 1.0.0-aws.2) — get_execution_result takes agent_name + execution_id; a queued_timeout is not resent because an identical repeat is answered with the original receipt and a reworded one runs the work twice (the duplicate-guard reason is gone from the platform contract)"
     - "1.7: get_agent_skills is documented for what it is — library-assigned skills only; repo-native .claude/skills playbooks are not listed and must be read from the workspace"
@@ -119,7 +120,7 @@ For each in-scope, running agent gather the **declared** truth (no LLM turn, run
 - `get_agent_tags` — declared capabilities/tags.
 - `get_agent_activity_summary` — what it has actually been doing lately.
 
-**Autonomy cross-check (do this mechanically):** from `list_agents`, note each agent's `autonomy_enabled`. Schedules only execute when autonomy is ON — with it off, `next_run_at` silently advances and nothing runs. Any agent showing enabled schedules + `autonomy_enabled: false` has a guaranteed silent no-op: flag it as a finding immediately (verify with `get_schedule_executions` — schedule-triggered vs `__manual__`), don't wait for the interview to explain the mystery.
+**Autonomy cross-check (do this mechanically):** from `list_agents`, note each agent's `autonomy_enabled`. Schedules only execute when autonomy is ON — with it off nothing runs. From Trinity 1.1.0 `list_agent_schedules` says so itself: `will_fire: false`, the reason in `held_by`, `next_run_at` empty (`will_fire: null` = the platform could not tell, read again). Before 1.1.0 `next_run_at` keeps advancing and nothing else shows it. Any agent showing enabled schedules + `autonomy_enabled: false` has a guaranteed silent no-op: flag it as a finding immediately (verify with `get_schedule_executions` — schedule-triggered vs `__manual__`), don't wait for the interview to explain the mystery.
 
 This is the yardstick the interview is checked against.
 

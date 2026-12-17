@@ -7,10 +7,11 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, mcp__trinity__list_agents, m
 effort: high
 user-invocable: true
 metadata:
-  version: "2.1"
+  version: "2.2"
   created: 2026-07-30
   author: add-project-management
   changelog:
+    - "2.2: On a Trinity instance with Projects the steward stops when the session runs on a person's key and points to the deployed agent — from Trinity 1.1.0 such a session reads projects as that person, so an empty digest looked like nothing to do. Also: the registry token note covers the Enterprise GitHub App"
     - "2.1: The plan is kept by /project-plan (standard §35 Re-planning). New step 3a: with no plan.md the steward runs `/project-plan <project> kickoff --headless`; a waiting revision (plan-proposed.md) is applied or dropped once its ask is answered; and when a run finds the plan no longer holds — a task blocked for good, a second rejected claim, an answered ask or ruling the plan does not reflect, a milestone that cannot be reached, a committed date missed — it follows the new §0 key `replan`: manual logs the finding for a person, propose and auto call `/project-plan <project> revise --headless` at most once per project per day. The steward never reshapes a plan by hand"
     - "2.0: Standard 3.0 (operator rulings P1–P11, 2026-11-11; §28–§37). On Trinity Projects the steward works in the platform only: it runs when the platform wakes it (or on a manual /project-steward, or --brief for the evening brief), verifies done claims, investigates stuck and stale tasks, reads the build-chain ledgers, and starts or proposes the next ready task only with start_project_task, inside the mode a person set (Track / Propose / Auto); it sets no schedule and writes nothing to GitHub. The 1.x body is kept unchanged as the frozen offline mode"
     - "1.11: Project standard rev 2 (from a 2026-11 multi-agent project retrospective). The steward owns every project's record and reads the chain (§18, §24.3, ruling R-a): for each chain folder a charter lists under `chains:` (or the epic's `## Engineering issues` names) it reads the committed `ledger-entry.yaml` mirror and the run-log tail — or the latest `trinity_pm.build_chain` report when the folder is not visible — writes the engineering issues' step/PR/validation into the epic's Current status, posts one platform log entry per new outcome, treats a run parked at needs-operator as the project's own ask, flags a dispatch queued past `chain.stall_minutes` as a stall, reports container-only state (§22.7) and never dispatches into the chain. Participation gate (§20, `participation_check`): an owner missing from the epic's `## Participation` table or carrying a FAIL row receives no dispatch. Two-half evening brief (§23.2, ruling D3, `brief.evening_utc`): once a day the digest opens with every open decision + the default the night will run, and every access the night's work needs. The chain's parked questions and open by-hand setup rows age as loops (§23.5). §0 keys read: chain.ledger, chain.stall_minutes, brief.evening_utc, participation_check"
@@ -30,7 +31,7 @@ metadata:
 
 # Project Steward
 
-> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `project-steward v2.1 — recent: the plan is kept by /project-plan — kickoff when missing, a revision on a finding`. Then proceed.
+> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `project-steward v2.2 — recent: On a Trinity instance with Projects the steward stops when the session runs on a person's key and points to th`. Then proceed.
 
 ## On Trinity Projects — the only mode there (standard 3.0, §28–§37)
 
@@ -39,7 +40,7 @@ On a Trinity instance with Projects a project is its platform record and nothing
 ### Step 0: Detect
 
 Call `list_projects` once.
-- `enabled: true` → run this section.
+- `enabled: true` → first check whose key this is: `printenv AGENT_NAME`. **Empty → stop.** This session runs on a person's key, which from Trinity 1.1.0 reads projects as that person: the digest lists only projects that person stewards, so an empty one proves nothing, and starting tasks and raising proposals are refused to a person. Say: *"The steward runs as the deployed agent. Send it `/project-steward`, or use `/project-status <project>` here."* Write nothing. A name → run this section.
 - `enabled: false`, no such tool, or `platform: off` in §0 → go to **Offline mode** below.
 - Refused with `external_audience` or `turn_unknown` → this turn is not an internal one. Stop. Use nothing from the platform and repeat no project detail in the reply.
 
@@ -228,6 +229,8 @@ if [ -z "$GH_TOKEN" ]; then
 fi
 ```
 
+On an instance whose Enterprise GitHub App supplies the git token (`TRINITY_GIT_TOKEN_BROKER=1`, Trinity 1.1.0+) that token reaches the agent's own repository only. If `$REGISTRY` is another repository the pre-flight below fails, and the fix is a token set on the agent itself by its owner (`set_agent_github_pat`) that covers both.
+
 **PAT scope pre-flight** (use REST labels endpoint — issue list silently returns [] on missing scope):
 ```bash
 PREFLIGHT=$(gh api "repos/$REGISTRY/labels" -q '.[0].name' 2>&1)
@@ -236,7 +239,7 @@ If this returns a 403 or "Resource not accessible": abort immediately. Prepend a
 
 **Detect Trinity MCP:** attempt `mcp__trinity__list_agents`. If it fails or is unavailable, set `TRINITY_MODE=triage-only` and continue.
 
-**Detect platform mode (standard §17):** `PLATFORM=$(cfg platform auto)`. It is **off** when that is `off`, when `TRINITY_MODE=triage-only`, or when this session has no `mcp__trinity__list_projects` tool. Otherwise call it: `enabled: true` → on; `enabled: false` → off, silently (an install without Projects, an unlicensed one, a person's key). A project tool refusing with `code: external_audience` or `turn_unknown` (the platform cannot place this run as an internal one — an agent image older than the turn id, most often) turns it off for the run and is named once in the digest. With platform mode off, every project is swept exactly as before, and a platform-tracked project (charter `tracking: platform`) is **skipped and named in the digest** — never continued from its folder.
+**Detect platform mode (standard §17):** `PLATFORM=$(cfg platform auto)`. It is **off** when that is `off`, when `TRINITY_MODE=triage-only`, or when this session has no `mcp__trinity__list_projects` tool. Otherwise call it: `enabled: true` → on; `enabled: false` → off, silently (an install without Projects, an unlicensed one, or a person's key before Trinity 1.1.0). A project tool refusing with `code: external_audience` or `turn_unknown` (the platform cannot place this run as an internal one — an agent image older than the turn id, most often) turns it off for the run and is named once in the digest. With platform mode off, every project is swept exactly as before, and a platform-tracked project (charter `tracking: platform`) is **skipped and named in the digest** — never continued from its folder.
 
 ## No-op discipline (high-frequency cadence)
 

@@ -6,10 +6,11 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Write, Bash, AskUserQuestion, Skill, mcp__trinity__list_agents, mcp__trinity__get_fleet_health, mcp__trinity__ask_trinity, mcp__trinity__chat_with_agent, mcp__trinity__get_execution_result
 metadata:
-  version: "1.9"
+  version: "1.10"
   created: 2026-08-06
   author: Ability.ai
   changelog:
+    - "1.10: Trinity 1.1.0 truth sync — OpenCode joins the list of runtimes an agent can run on"
     - "1.9: The bring-your-agents door describes agent-fleet-analysis 3.0 as it is now — a keep / wrap / rebuild audit of automations and agents, not a maturity report"
     - "1.8: The personal GitHub token path is Settings → MCP Keys → Personal GitHub Token; `ask_trinity` can be switched off by the operator from Trinity 1.0.5 (`DO_NOT_TRACK` / `ASK_TRINITY_ENABLED=false`) — the smoke test marks it SKIP, not FAIL, and falls back to the public docs channel"
     - "1.7: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — the no-instance branch names all four install routes (DigitalOcean guided installer, Marketplace images on DigitalOcean / AWS / Vultr, an existing server, local Docker); \"What is Trinity\" no longer says Claude Code only — runtimes are Claude Code, Codex and Gemini CLI"
@@ -89,7 +90,7 @@ Print this orientation, then stop narrating (rule 2):
 ```
 ## What is Trinity?
 
-Trinity runs agents — on Claude Code, OpenAI Codex or Gemini CLI — as an always-on fleet.
+Trinity runs agents — on Claude Code, OpenAI Codex, Gemini CLI or (from 1.1.0) OpenCode — as an always-on fleet.
 
 - An agent is a folder: CLAUDE.md (identity) + skills + memory files,
   driven by the same Claude Code harness you're using right now.

@@ -4,10 +4,11 @@ description: "Verify this agent's canon-layer setup end-to-end — declaration, 
 allowed-tools: Read, Bash, Glob, Grep
 user-invocable: true
 metadata:
-  version: "1.2"
+  version: "1.3"
   created: 2026-07-28
   author: Ability.ai
   changelog:
+    - "1.3: Trinity 1.1.0 truth sync — where the Enterprise GitHub App supplies the git token the auth check is a WARN (that token reaches the agent's own repository only), and the fix is a token set on the agent itself"
     - "1.2: Platform-truth sync (Trinity dev 7820af28, 1.0.5-rc2; worded to hold on v1.0.0 too) — the deployed GH_TOKEN fix is the owner's act: inject_credentials takes a person's session or user key, an agent key is refused (ent#719)"
     - "1.1: Tenth check — lint: when the canon repo carries tools/canon-lint (seeded by /add-canon-lint), run it scoped to this agent's folder — PASS clean, WARN warnings-only or python3 missing, FAIL on failures (the next /canon-publish will refuse to push until they're fixed); linter absent → INFO pointing at /add-canon-lint; the verdict line now counts lint state so fleet-wide dispatch sees red folders, not just broken plumbing"
     - "1.0: Initial version — nine-check ladder (declaration → tooling/credentials → clone with self-heal attempt → remote matches declaration → pull --ff-only → push --dry-run write probe → git identity → PR tooling → CODEOWNERS filled), context-aware remediation (workstation: gh auth login / setup-git · deployed: GH_TOKEN via .env + inject_credentials), one-line verdict suitable for fleet-wide dispatch"
@@ -28,7 +29,8 @@ Run the checks in order — later checks depend on earlier ones; a FAIL that blo
 
 ### 2 · Tooling & credentials
 - `git` present — FAIL if not (hard requirement, blocks the rest).
-- Auth source, first match wins: `gh auth status` OK → PASS `(gh)`. Else `GH_TOKEN` / `GITHUB_TOKEN` set in the env → PASS `(env token)`. Else: WARN for a public `github:` repo (reads work, pushes won't) and for a local-path repo (filesystem access is the auth), FAIL for a private `github:` one.
+- `TRINITY_GIT_TOKEN_BROKER=1` in the environment (Trinity 1.1.0+ with the Enterprise GitHub App) → WARN `(repo-scoped token)`: the held token reaches the agent's own repository only, so let the clone and push checks decide.
+- Otherwise the auth source, first match wins: `gh auth status` OK → PASS `(gh)`. Else `GH_TOKEN` / `GITHUB_TOKEN` set in the env → PASS `(env token)`. Else: WARN for a public `github:` repo (reads work, pushes won't) and for a local-path repo (filesystem access is the auth), FAIL for a private `github:` one.
 
 ### 3 · Clone
 `canon/.git` exists at `x-canon.clone_path` → PASS. Missing (normal on a fresh deploy — the path is gitignored) → attempt the same auth-aware self-heal as `/canon-publish` Step 1; success → PASS `(self-healed)`, failure → FAIL with the clone error verbatim.
@@ -83,7 +85,7 @@ Canon doctor — <agent> · repo <x-canon.repo> · context <workstation | headle
 | Push denied (6) | Grant repo write (collaborator / org role); if `gh` is logged in but plain `git push` still fails, run `gh auth setup-git` | Same PAT — verify it has **write** on Contents and actually covers the canon repo |
 | PR tooling (8) | `gh auth login` | Add **Pull requests: Read and write** to the PAT and install `gh`; until then cross-folder changes print manual PR steps |
 
-Never present an interactive fix (`gh auth login`) as the remediation for a headless context — it cannot be executed there; the deployed answer is `GH_TOKEN` in `.env`, injected by the agent's owner (`inject_credentials` takes a person; the agent's own key is refused on newer builds).
+Never present an interactive fix (`gh auth login`) as the remediation for a headless context — it cannot be executed there; the deployed answer is `GH_TOKEN` in `.env`, injected by the agent's owner (`inject_credentials` takes a person; the agent's own key is refused on newer builds). On an agent that gets its git token from the Enterprise GitHub App (`TRINITY_GIT_TOKEN_BROKER=1` in its environment, Trinity 1.1.0+), `GH_TOKEN`, `GITHUB_TOKEN` and `GITHUB_PAT` lines in `.env` are removed at every start: there the owner sets a token on the agent itself (`set_agent_github_pat`, then a restart) that covers **both** the agent's own repository and the canon repo.
 
 ## Error handling
 

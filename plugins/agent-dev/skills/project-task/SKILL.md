@@ -5,10 +5,11 @@ argument-hint: "[project id or name | project-slug | --headless --project=<slug>
 allowed-tools: Bash, Read, AskUserQuestion, mcp__trinity__list_projects, mcp__trinity__get_project, mcp__trinity__create_project_task, mcp__trinity__add_project_task_note, mcp__trinity__list_project_tasks, mcp__trinity__list_platform_files, mcp__trinity__read_platform_file, mcp__trinity__propose_project_changes
 user-invocable: true
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
   created: 2026-07-30
   author: add-project-management
   changelog:
+    - "2.0.1: Trinity 1.1.0 truth sync — a local session on a person's key now reads Projects as enabled and acts as that person (before 1.1.0 it read as disabled)"
     - "2.0.0: Standard 3.0 (operator rulings P1–P11, 2026-11-11). On Trinity Projects a task is a platform task only: a new first section creates it with create_project_task and the §33 anatomy (Validation: and Milestone: lines in context, refs to engineering issues, parent / blocked_by, assignee only from the project's agents — else a proposal by the steward, owner only creator / member / role, for_person only by the steward, priority written into context for a person), after a dedupe by meaning over every task. Never writes to GitHub. The old body is kept unchanged as the frozen offline mode for agents without Projects"
     - "1.7.1: Fix — the skill runner replaces every dollar-digit placeholder in a skill body with the invocation's arguments, so a run with arguments (project-init platform <slug>, project-status <slug>, --headless task/intake) broke the §0 resolver and the awk field reads: every config key resolved empty. Shell positionals are now ${1}/${2}, awk fields $(0)/$(2). Found 2026-10-10 by the deployed trinity-pm on the first platform import"
     - "1.7: Platform mode (ent#788, ruling R38): for a platform-tracked project on a Trinity instance with Projects enabled the task is created in the platform's task list (create_project_task — same anatomy, the platform allocates T-NNN, priority stays a person's); linked projects keep their GitHub task issues. Without Trinity nothing changes"
@@ -23,7 +24,7 @@ metadata:
 
 # Project Task
 
-> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `project-task v2.0.0 — recent: on Trinity Projects a task is a platform task only`. Then proceed.
+> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `project-task v2.0.1 — recent: Trinity 1.1.0 truth sync`. Then proceed.
 
 ## On Trinity Projects — the only mode there (standard 3.0, §28–§37)
 
@@ -167,8 +168,8 @@ On a Trinity instance with Projects enabled, the platform holds the project reco
 
 **Check once per run, after the standard is resolved.** `PLATFORM=$(cfg platform auto)`. Platform mode is **off** when that is `off`, or when this session has no `mcp__trinity__list_projects` tool. Otherwise call `mcp__trinity__list_projects`:
 
-- `enabled: true` → **on**; its `projects` are the platform projects this agent works on.
-- `enabled: false` → **off** (an install without Projects, an unlicensed one, or a local session on a person's key). Say nothing; carry on in folder + GitHub mode.
+- `enabled: true` → **on**; its `projects` are the platform projects this agent works on. From Trinity 1.1.0 a session on a person's key also reads `enabled: true` and acts as that person: the task is created in their name.
+- `enabled: false` → **off** (an install without Projects, an unlicensed one, or — before Trinity 1.1.0 — a local session on a person's key). Say nothing; carry on in folder + GitHub mode.
 - `enabled: false` with a `message` about internal conversations, or any project tool refusing with `code: external_audience` or `turn_unknown` → someone outside the company is in this conversation, or the platform cannot identify the turn: platform mode is off for the run, and no project detail read from the platform is repeated here.
 
 **Which projects are on the platform.** A project is on the platform when its charter envelope carries `platform_project: prj_…`, or — when the charter has no such line, or is not visible to this run — when a listed project's tracker link is the project's epic URL. It is one of two kinds:

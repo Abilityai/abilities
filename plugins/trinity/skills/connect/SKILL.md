@@ -5,10 +5,11 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Write, Edit, Bash, AskUserQuestion
 metadata:
-  version: "1.9"
+  version: "1.10"
   created: 2026-05-27
   author: Ability.ai
   changelog:
+    - "1.10: Trinity 1.1.0 truth sync — sign-in codes can also be delivered by a registered mail relay, so the no-email note names both"
     - "1.9: External MCP access gate: on a fresh Trinity 1.0.5+ install every off-box MCP client is refused `403 external_mcp_access_off` until an admin turns on Settings → MCP Keys → External MCP access — Phase 6 stops there instead of falling back to `:8080` (refused the same way), `503 external_mcp_access_unverified` retries once, both in the error table; a keyed MCP session survives an instance restart from 1.0.5, so `/mcp` only when still disconnected; the personal GitHub token lives under Settings → MCP Keys → Personal GitHub Token (there is no 'GitHub token' tab)"
     - "1.8: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — platform role `user` is Workspace-only (ent#837): a whitelisted email defaults to `user`, so the no-code advice says grant `operator`+, Phase 0 treats `role: user` as unusable for MCP, Phase 4 handles `403 workspace_only`; Phase 1 reads `email_delivery_available` (#3655) and `email_code_login_enabled`; Phase 2 adds `403 email_code_disabled` (ent#849); re-login + reconnect after a backend upgrade"
     - "1.7: Key provisioning notes that /api/mcp/keys and ensure-default take a signed-in (JWT) session only — any key-authenticated caller gets 403 since #2996; the OTP flow already uses the JWT, so the flow itself is unchanged"
@@ -73,7 +74,7 @@ Validate URL:
 - Strip trailing slash
 - Test reachability: `curl -s -o /dev/null -w "%{http_code}" {url}/api/auth/mode`
 - If not reachable, ask user to verify URL
-- Read the same `/api/auth/mode` body: `email_code_login_enabled: false` → email-code sign-in is off by login policy (ent#849) — tell the user to sign in with SSO in the web UI, mint a key under Settings → MCP Keys, and stop; `email_delivery_available: false` → this install has no email provider, so no code will ever arrive (it goes to the backend log) — say so up front, before Phase 2 (#3655)
+- Read the same `/api/auth/mode` body: `email_code_login_enabled: false` → email-code sign-in is off by login policy (ent#849) — tell the user to sign in with SSO in the web UI, mint a key under Settings → MCP Keys, and stop; `email_delivery_available: false` → this install has no way to send email (no provider and, from Trinity 1.1.0, no registered mail relay), so no code will ever arrive (it goes to the backend log) — say so up front, before Phase 2 (#3655)
 
 Store: `INSTANCE_URL`
 

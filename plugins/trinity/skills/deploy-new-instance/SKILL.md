@@ -6,10 +6,11 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
 metadata:
-  version: "1.10"
+  version: "1.11"
   created: 2026-04-30
   author: Ability.ai
   changelog:
+    - "1.11: Trinity 1.1.0 truth sync (v1.1.0) — the DigitalOcean guided installer and the prebuilt-image example are pinned to v1.1.0 (the installer asks the same questions as before); an update that starts from 1.0.5 needs trinity update --accept-port-change once, because the telemetry ports are no longer published on the host"
     - "1.10: Trinity 1.0.5 truth sync (v1.0.5) — the DigitalOcean guided installer is fetched from the v1.0.5 tag: it asks for no admin password (a region and a Droplet name only), and the admin account is created in the browser when the install is ready, so open the address at once — the first visitor claims it; the prebuilt-image example pins v1.0.5; after any update, restart the fleet — agents keep their old base image until restarted, and from 1.0.5 one operator-queue alert names the agents still behind (trinity#4483)"
     - "1.9: Version-neutral notes for Trinity 1.0.5 (pins stay on v1.0.0 until the final tag): installers from v1.0.5 ask for no admin password — the admin account is created in the browser; fresh 1.0.5+ installs refuse off-box MCP clients until an admin turns on Settings → MCP Keys → External MCP access, and the raw MCP port is loopback-only (`MCP_BIND_ADDRESS`); SQLite is refused at boot from 1.0.5 (bundled PostgreSQL on every layout, `python -m db.sqlite_to_postgres`); the install carries `scripts/deploy/update.sh` (`trinity update`)"
     - "1.8: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — the guided DigitalOcean installer is fetched from the v1.0.0 tag and no longer asks for a Claude credential (Connect Claude happens at first sign-in, ent#582), so the token step is gone; new Marketplace-image path (DigitalOcean 1-Click, AWS Marketplace AMI with the EC2 instance-ID claim, Vultr) that continues as an existing install; the remote path names AWS; prebuilt-image fast path pins v1.0.0 and notes the bundled PostgreSQL; the ops-agent Anthropic key question no longer claims agents won't run without it"
@@ -66,7 +67,7 @@ Run these in your own terminal (on Windows: inside WSL):
 1. Install DigitalOcean's CLI (doctl) and authorise it:   doctl auth init
 2. Run the installer — it installs the release it was fetched from:
 
-   bash <(curl -fsSL https://raw.githubusercontent.com/abilityai/trinity/v1.0.5/scripts/deploy/trinity-do-create.sh)
+   bash <(curl -fsSL https://raw.githubusercontent.com/abilityai/trinity/v1.1.0/scripts/deploy/trinity-do-create.sh)
 
    (newer release? swap the tag — https://github.com/abilityai/trinity/releases.)
    It asks for a region and a Droplet name, shows the cost, and asks before
@@ -251,7 +252,7 @@ If they say "Skip", note that the web UI and MCP server will not be reachable un
 
 #### Run deployment
 
-Inform the user: "Deploying Trinity — first run takes 10-15 minutes to build the base Docker image." (Optional fast path: `TRINITY_IMAGE_TAG=v1.0.5 ./scripts/deploy/start.sh --hosted` pulls prebuilt GHCR images instead of building — since 1.0 a fresh `--hosted` install (every layout from 1.0.5, where SQLite is refused at boot) runs on the bundled PostgreSQL, and `start.sh` generates `POSTGRES_PASSWORD` and `DATABASE_URL` itself; pin the tag, `latest` turns the next run into an upgrade; upgrades = re-run `start.sh --hosted`, never `docker compose pull`. If you take it, set `COMPOSE_FILE=docker-compose.hosted.yml` for STEP 3 so the ops agent's `/update` pulls instead of building.)
+Inform the user: "Deploying Trinity — first run takes 10-15 minutes to build the base Docker image." (Optional fast path: `TRINITY_IMAGE_TAG=v1.1.0 ./scripts/deploy/start.sh --hosted` pulls prebuilt GHCR images instead of building — since 1.0 a fresh `--hosted` install (every layout from 1.0.5, where SQLite is refused at boot) runs on the bundled PostgreSQL, and `start.sh` generates `POSTGRES_PASSWORD` and `DATABASE_URL` itself; pin the tag, `latest` turns the next run into an upgrade; upgrades = re-run `start.sh --hosted`, never `docker compose pull`. If you take it, set `COMPOSE_FILE=docker-compose.hosted.yml` for STEP 3 so the ops agent's `/update` pulls instead of building.)
 
 **Step 1: Verify / install Docker**
 ```bash
@@ -588,7 +589,7 @@ For a hosted (pull-only) install and for a DigitalOcean Droplet — only when th
 [ -n '{COMPOSE_FILE}' ] && perl -i -pe 's|^COMPOSE_FILE=.*|COMPOSE_FILE={COMPOSE_FILE}|' {DEST}/.env || true
 [ -n '{TRINITY_PATH}' ] && perl -i -pe 's|^TRINITY_PATH=.*|TRINITY_PATH={TRINITY_PATH}|' {DEST}/.env || true
 ```
-`COMPOSE_FILE` decides whether the ops agent's `/update` builds images or runs `start.sh --hosted` — wrong here means a rebuild-from-source on an install that has no build context. From Trinity 1.0.5 the install also carries its own `scripts/deploy/update.sh` (`trinity update`): preflight, pre-update backup, verification, recorded rollback — the ops agent's `/update` stays the default here. **After any update, restart the fleet** (or stop and start each agent): an agent keeps the base image it was started from, so the release's agent-side fixes, security fixes included, do not reach it until it restarts. From Trinity 1.0.5 one operator-queue alert names the agents still on an older image and ends by itself when none are left.
+`COMPOSE_FILE` decides whether the ops agent's `/update` builds images or runs `start.sh --hosted` — wrong here means a rebuild-from-source on an install that has no build context. From Trinity 1.0.5 the install also carries its own `scripts/deploy/update.sh` (`trinity update`): preflight, pre-update backup, verification, recorded rollback — the ops agent's `/update` stays the default here. An update that starts from 1.0.5 needs `trinity update --accept-port-change` once: 1.0.6 and later no longer publish the telemetry ports on the host. **After any update, restart the fleet** (or stop and start each agent): an agent keeps the base image it was started from, so the release's agent-side fixes, security fixes included, do not reach it until it restarts. From Trinity 1.0.5 one operator-queue alert names the agents still on an older image and ends by itself when none are left.
 
 For local Docker (no SSH): leave `SSH_HOST` empty (the `.env.example` default).
 

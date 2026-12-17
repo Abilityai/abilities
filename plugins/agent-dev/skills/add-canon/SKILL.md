@@ -4,10 +4,11 @@ description: Give any agent a shared canonical-data layer — installs /canon-pu
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion, Skill
 user-invocable: true
 metadata:
-  version: "1.13"
+  version: "1.14"
   created: 2026-07-28
   author: Ability.ai
   changelog:
+    - "1.14: Trinity 1.1.0 truth sync — where the Enterprise GitHub App supplies the agent's git token, a GH_TOKEN line in .env is removed at start, so the owner sets a token on the agent itself; canon-doctor and the other bundled skills say so"
     - "1.13: Platform-truth sync (Trinity dev 7820af28, 1.0.5-rc2; worded to hold on v1.0.0 too) — inject_credentials and initialize_github_sync are a person's calls (agent keys refused, ent#719). Bundled runtime skills: canon-doctor 1.2, canon-publish 1.8, canon-reconcile 1.6"
     - "1.12: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — installs canon-publish 1.7: a hub call refused skill_not_granted (ent#662 — the hub got /propagate-change from the skills library, and an edge covers only declared skills) prints the exact per-publisher grant under Propagation due"
     - "1.11: The installed canon-publish (1.6) starts propagation itself — after a push that changed the content of a domain other agents keep a copy of (domains.yaml propagation: copied), it moves the domain's anchor and sends the hub one line, /propagate-change --domain <id> --source <repo@sha>, or prints that line when Trinity is not reachable. The trigger is the canon linter's deterministic --changed-domains check, so re-stamps never wake the fleet. Installs nothing new: an agent that publishes now propagates (protocols/change-propagation.md §1)"
@@ -216,7 +217,7 @@ Locally the canon skills ride your `gh` login. A **deployed** instance has neith
    ```bash
    grep -q '^GH_TOKEN=' .env.example 2>/dev/null || printf '\n# Canon repo access for deployed instances — fine-grained PAT, canon repo ONLY, Contents: Read and write\n# (add Pull requests: Read and write if this agent opens cross-folder PRs)\nGH_TOKEN=\n' >> .env.example
    ```
-2. **Tell the user how the token travels:** create the fine-grained PAT (scoped to the canon repo alone), put it in `.env` as `GH_TOKEN=…`; `/trinity:onboard` Step 5e injects `.env` into the deployed workspace via `inject_credentials`. The runtime skills wire a git credential helper that reads the env var at use time — the token itself never lands on disk.
+2. **Tell the user how the token travels:** create the fine-grained PAT (scoped to the canon repo alone), put it in `.env` as `GH_TOKEN=…`; `/trinity:onboard` Step 5e injects `.env` into the deployed workspace via `inject_credentials`. The runtime skills wire a git credential helper that reads the env var at use time — the token itself never lands on disk. On an agent that gets its git token from the Enterprise GitHub App (`TRINITY_GIT_TOKEN_BROKER=1` in its environment, Trinity 1.1.0+), `GH_TOKEN`, `GITHUB_TOKEN` and `GITHUB_PAT` lines in `.env` are removed at every start: there the owner sets a token on the agent itself (`set_agent_github_pat`, then a restart) that covers **both** the agent's own repository and the canon repo.
 3. **Public canon repo:** reads work tokenless; publish/reconcile pushes still need the token. **Local-path canon:** skip this step, but note that a fleet-shared canon needs a remote (and this step) before any member deploys.
 4. **Verify:** `/canon-doctor` — run it here now, and on the instance right after onboarding: its push `--dry-run` probe catches a missing or read-only token *before* the first scheduled `/canon-reconcile` fails unattended.
 

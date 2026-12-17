@@ -7,10 +7,11 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, mcp__trinity__report, mcp__trinity__send_notification, mcp__trinity__list_reports, mcp__trinity__ask_operator, mcp__trinity__get_my_ask, mcp__trinity__list_projects, mcp__trinity__get_project, mcp__trinity__list_project_tasks, mcp__trinity__get_project_log, mcp__trinity__add_project_task_note, mcp__trinity__update_project_task, mcp__trinity__link_to_project, mcp__trinity__list_project_executions, mcp__trinity__get_steward_digest, mcp__trinity__list_platform_files, mcp__trinity__read_platform_file, mcp__trinity__get_report
 metadata:
-  version: "2.0"
+  version: "2.0.1"
   created: 2026-10-02
   author: trinity-pm
   changelog:
+    - "2.0.1: Trinity 1.1.0 truth sync — a local session on a person's key now reads Projects as enabled and acts as that person (before 1.1.0 it read as disabled)"
     - "2.0: Standard 3.0 (operator rulings P1–P11, 2026-11-11; §36). On Trinity Projects status runs on demand only — per-project status schedules are retired there, the steward's wake keeps health current. A new first section reads the platform project (get_project, every task, list_project_executions, the steward digest, the log, plan.md and charter.md chains: from the file space, the chain ledgers it can see), computes what moved since the last status (kept in state_dir/outputs/<id>/status/), done and remaining per milestone, what waits on a person, and the projected finish from the open critical path (blocked_by plus plan order); publishes a report, links it with link_to_project kind report, one notification. Read-only on the project otherwise: no asks, no task writes. The old body is kept unchanged as the frozen offline mode"
     - "1.5: Reads the build chain (project standard rev 2 §24.3, ruling R-a 2026-11-04: the steward owns every project's record and the chain is its engineering executor). Step 1 resolves `chain.ledger` and `chain.stall_minutes`; Step 2 reads each chain folder the charter lists under `chains:` (or the epic's `## Engineering issues`) — the committed `ledger-entry.yaml` mirror and the run-log tail, else the latest build_chain report; Moved lists chain steps closed, PRs opened and validations decided; Waiting on you lists the chain's parked needs-operator questions with age and the **merges due** (validated, no longer draft, still open — merges are the operator's, §21.7, and an early merge gets post-merge validation by rule), raised as asks on the deployed agent like every other waiting-on-you item; the projection counts the chain's remaining steps × the observed median step duration; Risks lists stalls (§24.5) and container-only state"
     - "1.4.1: Fix — the skill runner replaces every dollar-digit placeholder in a skill body with the invocation's arguments, so a run with arguments (project-init platform <slug>, project-status <slug>, --headless task/intake) broke the §0 resolver and the awk field reads: every config key resolved empty. Shell positionals are now ${1}/${2}, awk fields $(0)/$(2). Found 2026-10-10 by the deployed trinity-pm on the first platform import"
@@ -23,7 +24,7 @@ metadata:
 
 # Project Status
 
-> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `project-status v2.0 — recent: on Trinity Projects status is read from the platform, on demand only`. Then proceed.
+> ℹ️ **First, set expectations:** before anything else, print one short line with this skill's version and its most recent change — the top entry of `metadata.changelog` above — e.g. `project-status v2.0.1 — recent: Trinity 1.1.0 truth sync`. Then proceed.
 
 ## On Trinity Projects — the only mode there (standard 3.0, §28–§37)
 
@@ -107,8 +108,8 @@ On a Trinity instance with Projects enabled, the platform holds the project reco
 
 **Check once per run, after the standard is resolved.** `PLATFORM=$(cfg platform auto)`. Platform mode is **off** when that is `off`, or when this session has no `mcp__trinity__list_projects` tool. Otherwise call `mcp__trinity__list_projects`:
 
-- `enabled: true` → **on**; its `projects` are the platform projects this agent works on.
-- `enabled: false` → **off** (an install without Projects, an unlicensed one, or a local session on a person's key). Say nothing; carry on in folder + GitHub mode.
+- `enabled: true` → **on**; its `projects` are the platform projects this agent works on. From Trinity 1.1.0 a session on a person's key also reads `enabled: true` and sees the projects that person can open.
+- `enabled: false` → **off** (an install without Projects, an unlicensed one, or — before Trinity 1.1.0 — a local session on a person's key). Say nothing; carry on in folder + GitHub mode.
 - `enabled: false` with a `message` about internal conversations, or any project tool refusing with `code: external_audience` or `turn_unknown` → someone outside the company is in this conversation, or the platform cannot identify the turn: platform mode is off for the run, and no project detail read from the platform is repeated here.
 
 **Which projects are on the platform.** A project is on the platform when its charter envelope carries `platform_project: prj_…`, or — when the charter has no such line, or is not visible to this run — when a listed project's tracker link is the project's epic URL. It is one of two kinds:

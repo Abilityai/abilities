@@ -6,11 +6,12 @@ user-invocable: true
 argument-hint: "[project-name or description]"
 allowed-tools: Read, Write, Edit, Bash, Bash(gh *), Bash(vercel *), Bash(npx *), Glob, Grep, AskUserQuestion, mcp__trinity__ask_operator, mcp__trinity__get_my_ask, mcp__trinity__withdraw_ask, mcp__vercel__deploy_to_vercel, mcp__vercel__list_teams, mcp__vercel__list_projects, mcp__vercel__get_project, mcp__vercel__list_deployments, mcp__vercel__get_deployment, mcp__vercel__get_deployment_build_logs
 metadata:
-  version: "1.4"
+  version: "1.5"
   created: 2026-03-25
   updated: 2026-10-21
   author: Ability.ai
   changelog:
+    - "1.5: Trinity 1.1.0 truth sync — headless delivery says what to do when the Enterprise GitHub App supplies the agent's git token, which cannot create a new repository"
     - "1.4: Headless mode — the wizard now runs inside a deployed Trinity agent (no interactive question tool): the brief carries every answer, decorative choices take defaults, real gaps go out as ONE ask_operator (resumed from ~/sites/<project>.pending.md), sites build under ~/sites/<project> (created if missing). Token-based delivery replaces interactive logins — GitHub via GITHUB_TOKEN or the platform git credential (REST fallback when gh is absent), repo-local credential helper reading the token from env at push time + GIT_TERMINAL_PROMPT=0 (never hangs, never writes the token), Vercel via VERCEL_TOKEN (npx vercel, no probe, no global install, no vercel login); a missing key is reported and skips to the summary, never prompted for; interactive-only blocks marked. Redeploy-on-edit loop documented so the agent keeps running the site after the first build"
     - "1.3: Field-tested Studio upgrades — repeating item groups + toggles, verbatim-section guard (banner, flagged commits, optional webhook), per-section live links, and a multilingual variant (per-language content with per-key fallback, [lang] editors)"
     - "1.2: JSON-backed content layer + optional zero-dependency Studio CMS (/studio) for self-service editing"
@@ -395,6 +396,8 @@ git commit -m "Initial scaffold: Next.js 15 + Tailwind + TypeScript website"
 TOKEN="${GITHUB_TOKEN:-}"
 [ -z "$TOKEN" ] && TOKEN=$(printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')
 ```
+
+On an instance whose Enterprise GitHub App supplies the git token (`TRINITY_GIT_TOKEN_BROKER=1`, Trinity 1.1.0+) the resolved token reaches only the agent's own repository and cannot create another: ask the agent's owner for a token set on the agent itself, and finish the site locally meanwhile.
 
 Create the repo through the REST API (works with or without `gh`), point git at the token, then push:
 
