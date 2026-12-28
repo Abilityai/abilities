@@ -1,14 +1,16 @@
 ---
 name: connect
-description: Connect to a Trinity instance and configure MCP server. Authenticates via email OTP, provisions an MCP API key, and writes `.mcp.json` — no CLI installation required.
+description: Connect to a Trinity instance and configure MCP server. With a one-time code from Settings → MCP Keys → Connect my computer it connects in one step; otherwise it authenticates via email OTP, provisions an MCP API key, and writes `.mcp.json` — no CLI installation required.
+argument-hint: "[instance-url] [one-time-code] [--force]"
 disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Write, Edit, Bash, AskUserQuestion
 metadata:
-  version: "1.10"
+  version: "1.11"
   created: 2026-05-27
   author: Ability.ai
   changelog:
+    - "1.11: One-time code path — `/trinity:connect <instance-url> <code>` trades a code from Settings → MCP Keys → Connect my computer for a key in one script that never shows it (no email, no questions); an instance without the feature answers 404 and the email flow runs instead; Phase 0 validates a code-connected profile by its key"
     - "1.10: Trinity 1.1.0 truth sync — sign-in codes can also be delivered by a registered mail relay, so the no-email note names both"
     - "1.9: External MCP access gate: on a fresh Trinity 1.0.5+ install every off-box MCP client is refused `403 external_mcp_access_off` until an admin turns on Settings → MCP Keys → External MCP access — Phase 6 stops there instead of falling back to `:8080` (refused the same way), `503 external_mcp_access_unverified` retries once, both in the error table; a keyed MCP session survives an instance restart from 1.0.5, so `/mcp` only when still disconnected; the personal GitHub token lives under Settings → MCP Keys → Personal GitHub Token (there is no 'GitHub token' tab)"
     - "1.8: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — platform role `user` is Workspace-only (ent#837): a whitelisted email defaults to `user`, so the no-code advice says grant `operator`+, Phase 0 treats `role: user` as unusable for MCP, Phase 4 handles `403 workspace_only`; Phase 1 reads `email_delivery_available` (#3655) and `email_code_login_enabled`; Phase 2 adds `403 email_code_disabled` (ent#849); re-login + reconnect after a backend upgrade"
@@ -35,8 +37,111 @@ User wants to:
 - Set up Trinity MCP integration
 - Authenticate with a Trinity instance
 - "connect to trinity", "trinity login", "set up trinity"
+- Connect with a one-time code: `/trinity:connect <instance-url> <code>` (the code comes from the instance's Settings → MCP Keys → **Connect my computer**)
 
 ## Flow
+
+### PHASE C: One-time code (only when a code was given)
+
+Runs when the arguments carry an instance URL and a one-time connect code, or the user pasted a line that reads "Connect this computer to my Trinity at … with the one-time code …". With no code, skip to PHASE 0.
+
+The code works once, within 10 minutes of being issued, and stands for the person who issued it: no email, no password and no questions are needed. Ask nothing; run the script.
+
+**Rules for this phase:**
+- **Never show the key.** Do not print it, repeat it, or put it in the chat, a tool input, a tool output or a command line. The script below receives the key and writes the files itself.
+- **Run the script once, unchanged** except for the two arguments. Do not retry a refused code: it may already be spent.
+
+```bash
+python3 - "{INSTANCE_URL}" "{CODE}" <<'PY'
+import json, os, socket, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
+
+instance = sys.argv[1].strip().rstrip("/")
+if "://" not in instance:
+    instance = "https://" + instance
+code = sys.argv[2].strip()
+
+body = json.dumps({"code": code, "computer_name": socket.gethostname()[:64] or "computer"}).encode()
+req = urllib.request.Request(instance + "/api/mcp/connect", data=body,
+                             headers={"Content-Type": "application/json"}, method="POST")
+try:
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        answer = json.load(resp)
+except urllib.error.HTTPError as err:
+    try:
+        detail = json.load(err).get("detail", {})
+    except Exception:
+        detail = {}
+    if not isinstance(detail, dict):
+        detail = {}
+    print("refused:", detail.get("code", err.code), "-", detail.get("message", ""))
+    sys.exit(1)
+except Exception as err:
+    print("refused: unreachable -", type(err).__name__)
+    sys.exit(1)
+
+def write_json(path, data):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".")
+    with os.fdopen(fd, "w") as fh:
+        json.dump(data, fh, indent=2)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+def read_json(path):
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return {}
+
+# 1. The profile, so later runs and the other /trinity skills find the instance.
+home = os.path.expanduser("~/.trinity")
+os.makedirs(home, mode=0o700, exist_ok=True)
+cfg_path = os.path.join(home, "config.json")
+cfg = read_json(cfg_path)
+profile = urllib.parse.urlparse(instance).hostname or instance
+cfg.setdefault("profiles", {})[profile] = {
+    "instance_url": instance,
+    "user": {"username": answer.get("connected_as")},
+    "mcp_api_key": answer["api_key"],
+    "mcp_url": answer["mcp_url"],
+    "connected_with": "one_time_code",
+}
+cfg["current_profile"] = profile
+write_json(cfg_path, cfg)
+
+# 2. .mcp.json in the current directory.
+mcp = read_json(".mcp.json")
+mcp.setdefault("mcpServers", {})[answer.get("server_name", "trinity")] = {
+    "type": answer.get("transport", "http"),
+    "url": answer["mcp_url"],
+    "headers": {"Authorization": "Bearer " + answer["api_key"]},
+}
+write_json(".mcp.json", mcp)
+
+# 3. Keep the key out of git.
+try:
+    inside = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"],
+                            capture_output=True, text=True).stdout.strip() == "true"
+except Exception:
+    inside = False
+if inside:
+    lines = open(".gitignore").read().splitlines() if os.path.exists(".gitignore") else []
+    if ".mcp.json" not in lines:
+        with open(".gitignore", "a") as fh:
+            fh.write(".mcp.json" + chr(10))
+
+print("connected as", answer.get("connected_as"), "- key named", answer.get("key_name"))
+PY
+```
+
+What the output means:
+- `connected as …` → tell the user: "Connected to {INSTANCE_URL}. Restart Claude Code (or run `/mcp`) to load the Trinity tools. The key is named after this computer; you can see and revoke it under Settings → MCP Keys." Say nothing else about the key. Then show the PHASE 7 next steps from step 2 on. Do not run the PHASE 7 `curl`.
+- `refused: 404 …` or `refused: 405 …` → this instance does not offer one-time codes yet (the feature is newer than its Trinity version). Say so and continue with PHASE 0: the email flow still works. The code was not spent.
+- `refused: external_mcp_access_off` → an admin must turn on Settings → MCP Keys → External MCP access; then the person gets a new code. Stop.
+- `refused: workspace_only` → the account that issued the code works in the Workspace only (role `user`); an admin must raise it to `operator`. Stop.
+- `refused: connect_code_expired`, `connect_code_used`, `connect_code_replaced`, `connect_code_unknown`, `connect_code_revoked`, `connect_code_malformed`, `connect_code_other_instance` → relay the message as printed. The person gets a new code under Settings → MCP Keys → Connect my computer and runs `/trinity:connect <instance-url> <code>` again. Stop; never retry the same code.
+- `refused: connect_rate_limited` → wait a few minutes. Stop.
+- `refused: unreachable` → the address is wrong or not reachable from this computer. Ask the user to check it; the code was not spent.
 
 ### PHASE 0: Check Existing Connection
 
@@ -48,6 +153,7 @@ cat ~/.trinity/config.json 2>/dev/null | jq -r '.current_profile // empty'
 
 If a profile exists, check if it's still valid:
 - Read the current profile's instance_url and token
+- A profile saved by PHASE C has no `token` (`connected_with: one_time_code`). Test it with the PHASE 7 `tools/list` probe on its stored `mcp_url` and `mcp_api_key` instead: an answer listing tools means valid (go to the `.mcp.json` step below); anything else means continue with the flow
 - Test connection: `curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer {token}" {instance_url}/api/users/me`
 - If 200, also read the body's `role`: a `user` account is Workspace-only since Trinity 1.0 (ent#837) — `/api/users/me` answers it, but every MCP route refuses `403 workspace_only`, so treat it as **not usable for MCP**: tell the user an admin must raise the account to `operator` (Settings → Access → User Management), then stop.
 - If 200 and the role is `operator` or above (profile valid): **ensure `.mcp.json` in the current directory is present and correct before reporting done.** `/trinity:connect` is the single writer of `.mcp.json` — `/trinity:onboard`, `/trinity:sync`, and `/trinity:loop` delegate here rather than writing it themselves, so a valid profile must still (re)materialize the file for the current agent directory:
@@ -266,6 +372,7 @@ Next steps:
 
 | Error | Response |
 |-------|----------|
+| `refused: …` from the one-time code script | Relay the message as printed (PHASE C lists each); never retry the same code, never show the key. |
 | Instance unreachable | "Cannot reach {URL}. Check the URL and your network connection." |
 | Email not sent | "Failed to send verification email. Is this email registered on this Trinity instance?" |
 | Invalid code | "Code invalid or expired. Would you like a new code?" |

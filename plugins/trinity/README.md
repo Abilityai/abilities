@@ -14,6 +14,7 @@ Set up, connect, deploy, and sync Claude Code agents to Trinity — the operatin
 /trinity:start-here           # New to Trinity? The guided journey — start with this one
 /trinity:deploy-new-instance  # Set up a Trinity instance + create an ops agent to manage it
 /trinity:connect              # One-time: authenticate and configure MCP
+/trinity:connect <url> <code> # Or: one step, with a code from Settings → MCP Keys → Connect my computer
 /trinity:onboard              # Per-agent: make compatible and deploy
 /trinity:sync                 # Ongoing: sync changes between local and remote
 /trinity:create-dashboard     # Add dashboard to existing agent
