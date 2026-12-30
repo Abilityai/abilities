@@ -6,11 +6,12 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion, Skill
 metadata:
-  version: "1.4"
+  version: "1.5"
   created: 2026-04-04
-  updated: 2026-10-20
+  updated: 2026-12-30
   author: Ability.ai
   changelog:
+    - "1.5: Development workflow can be added to an existing agent — a new change type and fix guidance for /review-agent 2l: the three rules in CLAUDE.md, BACKLOG.md seeded from what the agent already tracks (or the existing tracker named and no file created), and the session-end check; work already uncommitted is listed for the owner, never committed by this skill"
     - "1.4: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — documentation-coherence fixes point at the templates in /create-agent:custom STEP 9 (the create skill is the router since 2.0.0)"
     - "1.3: Trinity-readiness focus option names repository deployability, matching /review-agent 2h"
     - "1.2: Apply Documentation Coherence fixes — generate missing README/ARCHITECTURE/TARGET-ARCHITECTURE + /reconcile-docs, fix descriptive targets, flag prescriptive-source drift"
@@ -96,6 +97,7 @@ From `$ARGUMENTS` or conversation context, identify what the user wants. If the 
 | **Fix skill docs** | "sync skills with CLAUDE.md", "document the skills" |
 | **Doc coherence** | "add architecture docs", "add a README", "the docs are out of date", "install /reconcile-docs" |
 | **Trinity readiness** | "make this Trinity-ready", "prepare for deployment" |
+| **Development workflow** | "add a backlog", "set up how this agent develops itself", "stop work piling up uncommitted" |
 | **Skill quality** | "review skill permissions", "check the skills" |
 
 If unclear, ask:
@@ -111,7 +113,8 @@ Use AskUserQuestion:
   5. Documentation coherence (README, ARCHITECTURE, TARGET-ARCHITECTURE, /reconcile-docs)
   6. Trinity readiness (template.yaml, .env, .gitignore, deployable from its GitHub repo)
   7. Skill quality review
-  8. Other (describe)
+  8. Development workflow (backlog, commit rhythm, session-end check)
+  9. Other (describe)
 
 ---
 
@@ -175,6 +178,7 @@ Everything else remains the same:
 - *Dependency graph (MISSING)* — draft a complete `artifacts:` + `sync_skills:` block from the agent's actual files and skills.
 - *Schedules (MISSING)* — propose cadences by task type: monitoring/health → 15m–1h; sync/update → 1–6h or daily; reports/summaries → daily/weekly; cleanup → weekly. Default `enabled: false`.
 - *Composition findings* — for skill-internal fixes (missing `Skill` tool, broken invoke target, cycles, inlined logic), hand off to `/agent-dev:adjust-playbook` rather than rewriting the SKILL.md's logic here.
+- *Development workflow (MISSING/IMPROVE, review 2l)* — take the section text, `BACKLOG.md` and the session-end check from `/create-agent:custom` (STEP 4 "How this agent changes itself", STEP 11 7d–7e); do not reword them. If the agent already tracks its work somewhere (a Trinity project, GitHub Issues, its own backlog file), name that as the record in CLAUDE.md and create no `BACKLOG.md`. If it has a `.claude/settings.json`, add the `Stop` hook to it and keep everything else. Work that is already uncommitted is listed for the owner with its age and size, and proposed as one first line under *Now*; this skill never commits it.
 - *Documentation coherence (MISSING/DRIFT)* — for *missing* docs, generate them from the templates in `/create-agent:custom` STEP 9 (`README.md`, `ARCHITECTURE.md`, `TARGET-ARCHITECTURE.md`) and install the `/reconcile-docs` skill (STEP 10); register all three in the dependency graph. For *drift*, respect the graph's direction: fix **descriptive targets** (`README.md`, `ARCHITECTURE.md`) to match reality, move shipped items from `TARGET-ARCHITECTURE.md` into `ARCHITECTURE.md`, and only **flag** drift in **prescriptive sources** (`CLAUDE.md`, `TARGET-ARCHITECTURE.md`) for the user — don't rewrite intent. Where an agent already has `/reconcile-docs`, prefer running it over re-deriving the checks here.
 
 ---
@@ -234,6 +238,7 @@ Changes applied:
 | Doc Coherence | [status] | [status] |
 | Trinity Ready | [status] | [status] |
 | Hygiene | [status] | [status] |
+| Development Workflow | [status] | [status] |
 
 ### Remaining Items
 

@@ -6,11 +6,12 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Glob, Grep, Bash, Skill
 metadata:
-  version: "1.12"
+  version: "1.13"
   created: 2026-06-14
-  updated: 2026-11-15
+  updated: 2026-12-30
   author: Ability.ai
   changelog:
+    - "1.13: New check 2l Development Workflow — CLAUDE.md carries the three rules for how the agent changes itself, one record of asks exists (BACKLOG.md or a named tracker, never both), recent commits name an id, nothing in Now is older than a week without a commit, and no path has sat uncommitted for more than a day; read from git, read-only"
     - "1.12: Platform-truth refresh (Trinity dev 7820af282, 1.0.5-rc2) — the Reporting to Trinity check no longer says every user/admin-key session is refused: a user key cannot publish as the agent unless it is an admin's key naming the agent with `agent_name` (ent#1024); the guard the check requires is unchanged"
     - "1.11: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — deprecated operator-queue check no longer says only a person ends an ask: only a person answers one, an agent withdraws its own moot ask with withdraw_ask (ent#901), never with `replaces` as a close-out"
     - "1.10: Token-tier note names the full working-branch condition (Trinity dev ed5904906, ent#705): the repo must also sit under the token's own GitHub account — an organisation-owned or someone else's repo stays pull-only even with a write-capable personal token; the create response's git_mode (pushes, reason) says which"
@@ -163,10 +164,6 @@ The agent should keep an honest current→target picture and a human-facing over
 - `README.md` present — human-facing capabilities overview, and its skill/capability list matches the actual skills
 - `ARCHITECTURE.md` present — describes *current* state; components it names (skills, subagents, data, schedules) actually exist on disk, and nothing real is undocumented
 - `TARGET-ARCHITECTURE.md` present — describes *target* state; the current/target split is intact (no item described as shipped/live in `ARCHITECTURE.md` is still listed as "planned" in the target doc)
-- The dependency graph registers these docs with correct `mode`/`direction` (README + ARCHITECTURE descriptive targets; TARGET-ARCHITECTURE prescriptive source)
-- A `/reconcile-docs` skill exists to maintain this coherence (and ideally is scheduled)
-
-This is the *detect* counterpart to a generated agent's own `/reconcile-docs` — the agent self-checks; this audit verifies the machinery is present and the docs aren't already drifting.
 
 ### 2k. Request Dispatch
 
@@ -178,6 +175,19 @@ The agent's SOP for incoming requests — from the user, other agents, or the op
 - A **playbook-gap fallback** is present: unmatched task requests are handled if safe and flagged — to the user interactively, or as a `playbook-gap-<slug>` operator-queue item when headless on Trinity — with a pointer to `/agent-dev:create-playbook`
 - Cross-reference: the dispatch table and Core Capabilities agree (no skill listed in one but missing from the other)
 - Inter-agent hand-offs are **playbook calls**: any place CLAUDE.md or a skill tells the agent to brief, instruct, or delegate to another agent in prose is a finding — it should call that agent's playbook by name (`/playbook [args]`) and expect the same in return (`protocols/playbook-call.md`)
+
+### 2l. Development Workflow
+How the agent changes itself: asked, built and used right away, improved in rounds, every round committed, released on the owner's word. Read from git; change nothing.
+- CLAUDE.md's Development Workflow section carries the three rules (every ask is a line, every commit names its line, release is the owner's). Missing → MISSING.
+- **One record of asks.** `BACKLOG.md` with Now / Next / Done, or a tracker CLAUDE.md names (a Trinity project, GitHub Issues). Neither → MISSING. Both → IMPROVE (one record, never two: the file goes).
+- **Commits name an id.** Of the last 20 commits (`git log -20 --format=%s`), count those whose message starts with an id (`B-014:`, `T-014:`, `#14`). Under half → IMPROVE, with the count. An agent with fewer than 5 commits is not judged.
+- **Nothing in Now has gone quiet.** For each id under *Now*, `git log -1 --format=%cr --grep <id>`; no commit for more than a week → IMPROVE (move it to Next, or finish it).
+- **Nothing sits uncommitted.** `git status --porcelain`; for each listed path older than a day by its modification time → IMPROVE, with the count and the oldest path. Ignored paths do not count.
+- The session-end check exists and is wired (`.claude/hooks/dev-workflow-check.sh`, a `Stop` hook in `.claude/settings.json`). Missing → IMPROVE, never a blocker: the rules hold without it, less reliably.
+- The dependency graph registers these docs with correct `mode`/`direction` (README + ARCHITECTURE descriptive targets; TARGET-ARCHITECTURE prescriptive source)
+- A `/reconcile-docs` skill exists to maintain this coherence (and ideally is scheduled)
+
+This is the *detect* counterpart to a generated agent's own `/reconcile-docs` — the agent self-checks; this audit verifies the machinery is present and the docs aren't already drifting.
 
 ---
 
@@ -215,6 +225,7 @@ Produce a findings report — **no edits, no AskUserQuestion to apply anything**
 | Request Dispatch | … |
 | Trinity Ready | … |
 | Hygiene | … |
+| Development Workflow | … |
 
 ### Apply fixes
 
@@ -241,6 +252,7 @@ This review changed nothing. To act on it:
 | 10 | Request Dispatch | SOP routing table in CLAUDE.md — request-phrased rows, routes resolve, all user-invocable skills covered, playbook-gap fallback | Medium |
 | 11 | Trinity Ready | template.yaml, .env.example, .gitignore, .mcp template | Low |
 | 12 | Hygiene | Git init, no secrets, naming convention | Low |
+| 13 | Development Workflow | Three rules in CLAUDE.md, one record of asks, commits name an id, nothing uncommitted for over a day | Medium |
 
 ---
 

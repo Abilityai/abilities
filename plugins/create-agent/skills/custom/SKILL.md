@@ -6,11 +6,12 @@ disable-model-invocation: false
 user-invocable: true
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion, Skill, mcp__trinity__list_agents, mcp__trinity__ask_operator, mcp__trinity__get_my_ask, mcp__trinity__withdraw_ask, mcp__trinity__create_agent, mcp__trinity__deploy_local_agent, mcp__trinity__get_agent_info, mcp__trinity__list_agent_schedules
 metadata:
-  version: "1.20"
+  version: "1.21"
   created: 2026-04-01
-  updated: 2026-12-01
+  updated: 2026-12-30
   author: Ability.ai
   changelog:
+    - "1.21: Every new agent gets a development workflow for changing itself — three rules in the generated CLAUDE.md (every ask is a line in BACKLOG.md, every commit names its line, release is the owner's), an empty BACKLOG.md, and a session-end check (.claude/hooks/dev-workflow-check.sh, wired in .claude/settings.json) that names uncommitted work once in local sessions and does nothing on Trinity. No spec or approval before a first version; a tracker, where the agent has one, replaces the file"
     - "1.20: Platform-truth sync (Trinity dev fa82382f0, after v1.0.5; holds on v1.0.5 too) — `inbox/` joins the folders the platform owns: from the first release after 1.0.5 Trinity writes people's files into `inbox/<who>/`, keeps them out of git and untracks anything already committed there at agent start (ent#1373), so a scaffolded agent never uses `inbox/` for its own files"
     - "1.19: Platform-truth refresh (Trinity dev 7820af282, 1.0.5-rc2; worded to hold on v1.0.0 too) — headless: `.env.example` is written as usual and only an agent on a base image older than Trinity 1.0.5 has it refused (trinity#3868), with the K-001 compatibility consequence named; a `template_source_not_allowed` / `template_upload_not_allowed` refusal (instance template-source allowlist, ent#591) raises one ask and is never retried from another source; the report guard no longer says every user key is refused (an admin's key naming the agent may act as it, ent#1024); the generated .gitignore re-includes `.trinity/brain-orb/`, the one authored .trinity path it was missing"
     - "1.18: Trinity 1.0.0 truth sync (v1.0.0 ef8112ee8) — the agents.manage grant is found in Settings › Guardrails → Permissions to change itself (ent#887–891); headless gaps ask handles a pending ask the new brief makes moot with withdraw_ask (ent#901), corrects a changed ask with `replaces` (duplicate = already_pending), withdraw_ask added to allowed-tools; headless repository path commits the Repository line as a new commit (the guardrail refuses force pushes); .env.example notes the platform's `.env.*` protected path blocks Write headlessly (tracked upstream, no workaround); generated Project Structure carries the committed memory/ (write_user_memory for per-person facts), reports/<kind>/, project_files/<slug>/, platform-owned folders and $TMPDIR (#3797, ent#945); report `to` names the unfilled/multi-holder role refusal; record_metrics guard quotes the real refusal wording; generated .gitignore matches the platform list (.env.* with !.env.example / !.mcp.json.template, .tmp/, every authored .trinity re-include incl. plugins.yaml)"
@@ -214,6 +215,16 @@ Build this agent iteratively:
 3. **Refine skills with /adjust-playbook** — improve based on real usage
 4. **Deploy when ready** — run `/trinity:onboard` to go live on Trinity
 
+#### How this agent changes itself
+
+A change to this agent (a new skill, a fix, a change to these instructions) follows three rules:
+
+1. **Every ask is a line.** As the work starts, add one line to `BACKLOG.md` under *Now* (or under *Next* if it is not being built yet): the next id (`B-001`, `B-002`, …), the ask in the owner's words, the date. No spec and no approval: build a first working version and use it right away.
+2. **Every commit names its line.** Improve in rounds: run it for real, fix it, run it again. Commit each round that works, with the id first (`B-014: what changed`). Nothing stays uncommitted overnight. `git log --grep B-014` is the history of one item.
+3. **Release is the owner's.** Everything before it you do alone. Releasing what other people or agents will use waits for the owner's word. Then move the line to *Done* with its last commit.
+
+The order of lines in `BACKLOG.md` is the priority; the top of *Next* is built next. An idea that is turned down moves to *Done* as "not doing" with one line of why. `BACKLOG.md` is the record only while this agent has no tracker: when its work is tracked elsewhere (a Trinity project, GitHub Issues), that tracker is the record, commits carry its ids, and `BACKLOG.md` is deleted. One record, never two.
+
 ### Deploying to Trinity
 
 When you're ready to run this agent remotely (scheduled tasks, always-on, API access), run `/trinity:onboard` from this directory. It configures Trinity compatibility and deploys the agent to your instance.
@@ -276,6 +287,7 @@ These plugins are installed during onboarding (`/onboarding` handles this automa
   README.md              # Human-facing capabilities overview
   ARCHITECTURE.md        # Current state — how the agent runs today
   TARGET-ARCHITECTURE.md # Target state — where the agent is headed
+  BACKLOG.md             # What was asked of this agent's own development: Now / Next / Done
   onboarding.json        # Setup progress tracker
   dashboard.yaml         # Trinity dashboard metrics
   template.yaml          # Trinity metadata
@@ -283,6 +295,8 @@ These plugins are installed during onboarding (`/onboarding` handles this automa
   .gitignore             # Git exclusions
   .mcp.json.template     # MCP server config template
   .claude/
+    settings.json        # Project settings — wires the session-end check
+    hooks/dev-workflow-check.sh  # Names uncommitted work once when a local session ends
     skills/              # Agent capabilities (playbooks)
       [skill-1]/SKILL.md
       [skill-2]/SKILL.md
@@ -1213,6 +1227,71 @@ Otherwise declare them like this — note that `${VAR}` is substituted **inside 
 
 Every `${VAR}` used here must also appear in the `credentials:` block of `template.yaml`, or the agent HARD-fails compatibility check T-015.
 
+### 7d. Create BACKLOG.md
+
+Write `[destination]/BACKLOG.md` — empty lists, no invented items:
+
+```markdown
+# Backlog
+
+One line per ask, in the owner's words. The order of lines is the priority.
+Every commit message starts with its line's id (`B-001: what changed`).
+
+## Now
+
+## Next
+
+## Done
+```
+
+### 7e. Create the session-end check
+
+The development workflow in CLAUDE.md asks that nothing stays uncommitted. This check is what makes that hold: when a local session is about to end with uncommitted paths, it says so once and the agent commits or says why not. It never blocks twice, and it does nothing on Trinity, where the platform manages the repository.
+
+Write `[destination]/.claude/hooks/dev-workflow-check.sh`:
+
+```bash
+#!/bin/bash
+# Development workflow check: runs when a session is about to end.
+# Local sessions only. On Trinity the platform manages the repository.
+[ -n "${TRINITY_AGENT_NAME:-}" ] && exit 0
+input="$(cat)"
+case "${input}" in
+  *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0 ;;
+esac
+cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
+changed="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+[ "${changed}" = "0" ] && exit 0
+echo "Development workflow: ${changed} uncommitted path(s). Commit what works now, with its backlog id first (for example: B-014: what changed). If nothing here is ready to commit, say so in one line and stop." >&2
+exit 2
+```
+
+Make it executable:
+
+```bash
+chmod +x [destination]/.claude/hooks/dev-workflow-check.sh
+```
+
+Write `[destination]/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-workflow-check.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
 ---
 
 ## STEP 12: Initialize Git
@@ -1344,6 +1423,8 @@ Display this to the user:
 | `.claude/skills/onboarding/SKILL.md` | Setup progress tracker |
 | `.claude/skills/update-dashboard/SKILL.md` | Dashboard metrics updater |
 | `.claude/skills/reconcile-docs/SKILL.md` | Doc/skill/architecture coherence check |
+| `BACKLOG.md` | What was asked of this agent's own development (Now / Next / Done) |
+| `.claude/hooks/dev-workflow-check.sh` + `.claude/settings.json` | Session-end check: names uncommitted work once in local sessions |
 | `onboarding.json` | Persistent onboarding checklist |
 | `dashboard.yaml` | Trinity dashboard with domain metrics |
 | `template.yaml` | Trinity metadata |
